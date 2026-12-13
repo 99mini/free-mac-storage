@@ -21,7 +21,7 @@ struct MenuBarLabel: View {
         } else if showIcon {
             Image(nsImage: Self.render(segments))
         } else {
-            Text(segments.map(\.text).joined(separator: " · ")).monospacedDigit()
+            Text(segments.map { $0.isWarning ? "⚠︎ \($0.text)" : $0.text }.joined(separator: " · ")).monospacedDigit()
         }
     }
 
@@ -134,7 +134,7 @@ struct MenuBarPanel: View {
     private var storage: some View {
         let volume = model.volume
         let fraction = volume?.usedFraction ?? 0
-        let tint = Level.color(fraction, warn: 0.8, critical: 0.9)
+        let tint = model.isLowSpace ? Color.red : Level.color(fraction, warn: 0.8, critical: 0.9)
         return PanelSection(
             icon: "internaldrive",
             title: "저장 공간",

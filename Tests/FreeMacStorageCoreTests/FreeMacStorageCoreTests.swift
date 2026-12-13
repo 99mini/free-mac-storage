@@ -261,6 +261,24 @@ final class Sandbox {
     }
 }
 
+@Suite struct LowSpaceMonitorTests {
+    let gb: Int64 = 1_000_000_000
+
+    @Test func notifiesOnceUntilRecovered() {
+        var monitor = LowSpaceMonitor(recoveryMargin: 2 * gb)
+        let threshold = 20 * gb
+        // 남은 공간(GB) → 알림 여부
+        func step(_ available: Int64) -> Bool {
+            monitor.update(available: available * gb, threshold: threshold)
+        }
+        let notified = [30, 19, 18, 21, 19, 23, 19].map { step(Int64($0)) }
+        // 19에서 처음 알리고, 기준 근처에서 오르내리는 동안(18, 21, 19)은 조용하다가,
+        // 기준 + 여유분(22) 위로 회복(23)한 뒤 다시 내려가면(19) 알린다.
+        #expect(notified == [false, true, false, false, false, false, true])
+        #expect(monitor.isLow)
+    }
+}
+
 @Suite struct SystemStatsTests {
     @Test func cpuLoadSumsToOne() throws {
         var sampler = CPUSampler()

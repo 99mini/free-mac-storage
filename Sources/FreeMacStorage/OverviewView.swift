@@ -299,7 +299,7 @@ struct StorageCard: View {
     var body: some View {
         let volume = model.volume
         let fraction = volume?.usedFraction ?? 0
-        let tint = Level.color(fraction, warn: 0.8, critical: 0.9)
+        let tint = model.isLowSpace ? Color.red : Level.color(fraction, warn: 0.8, critical: 0.9)
 
         Card(
             title: "저장 공간",

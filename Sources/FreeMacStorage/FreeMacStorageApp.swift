@@ -1,9 +1,24 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     /// 창을 닫아도 메뉴 막대에서 계속 쓸 수 있도록 앱을 끝내지 않는다.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard Bundle.main.isAppBundle else { return }
+        UNUserNotificationCenter.current().delegate = self
+        if AlertSettings.isEnabled { Notifier.requestAuthorization() }
+    }
+
+    /// 앱이 앞에 있을 때도 알림 배너를 보여준다.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
 }
 
 @main

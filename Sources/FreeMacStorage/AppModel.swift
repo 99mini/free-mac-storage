@@ -97,28 +97,62 @@ final class AppModel {
 
     private func refreshMenuBar(_ items: [MenuBarItem]) {
         volume = VolumeStatus.read(for: paths.home)
+        checkLowSpace()
         if items.contains(.cpu) { sampleCPU() }
         if items.contains(.memory) { memory = MemoryStatus.read() }
         if items.contains(.battery) { battery = BatteryInfo.read() }
         if items.contains(.network) { network = networkSampler.sample() }
     }
 
-    /// 메뉴 막대에 보일 항목별 아이콘과 글자
+    // MARK: 공간 부족 알림
+
+    /// 알림이 켜져 있고 남은 공간이 기준보다 적은지. 메뉴 막대와 저장 공간 카드에서 강조한다.
+    var isLowSpace = false
+    @ObservationIgnored private var lowSpaceMonitor = LowSpaceMonitor()
+
+    func checkLowSpace() {
+        guard let volume, AlertSettings.isEnabled else {
+            isLowSpace = false
+            return
+        }
+        let threshold = AlertSettings.thresholdBytes
+        if lowSpaceMonitor.update(available: volume.available, threshold: threshold) {
+            Notifier.notifyLowSpace(available: volume.available, threshold: threshold)
+        }
+        isLowSpace = lowSpaceMonitor.isLow
+    }
+
+    /// 메뉴 막대에 보일 항목별 아이콘과 글자.
+    /// 공간이 부족하면 남은 공간 항목을 경고 아이콘과 함께 맨 앞에 둔다 (선택하지 않았어도).
     func menuBarSegments(items: [MenuBarItem], showLabels: Bool) -> [MenuBarSegment] {
-        items.compactMap { item in
+        var items = items
+        if isLowSpace {
+            items.removeAll { $0 == .freeSpace }
+            items.insert(.freeSpace, at: 0)
+        }
+        return items.compactMap { item in
             guard let value = menuBarValue(item) else { return nil }
             let label = showLabels ? item.shortLabel : ""
+            let warn = isLowSpace && item == .freeSpace
+            let symbol = switch item {
+            case .battery: BatteryCard.symbol(for: battery)
+            case .freeSpace where warn: "exclamationmark.triangle.fill"
+            default: item.symbol
+            }
             return MenuBarSegment(
                 id: item,
-                symbol: item == .battery ? BatteryCard.symbol(for: battery) : item.symbol,
-                text: label.isEmpty ? value : "\(label) \(value)"
+                symbol: symbol,
+                text: label.isEmpty ? value : "\(label) \(value)",
+                isWarning: warn
             )
         }
     }
 
     /// 아이콘 없이 표시할 때의 글자 (예: "58 GB · CPU 21% · 메모리 66%")
     func menuBarText(items: [MenuBarItem], showLabels: Bool) -> String {
-        menuBarSegments(items: items, showLabels: showLabels).map(\.text).joined(separator: " · ")
+        menuBarSegments(items: items, showLabels: showLabels)
+            .map { $0.isWarning ? "⚠︎ \($0.text)" : $0.text }
+            .joined(separator: " · ")
     }
 
     private func menuBarValue(_ item: MenuBarItem) -> String? {

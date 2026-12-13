@@ -64,6 +64,8 @@ struct MenuBarSegment: Identifiable, Equatable {
     let id: MenuBarItem
     let symbol: String
     let text: String
+    /// 공간 부족 경고 표시
+    var isWarning = false
 }
 
 /// 메뉴 막대 설정 (UserDefaults에 저장)

@@ -16,8 +16,11 @@ struct SettingsView: View {
 // MARK: - 일반
 
 struct GeneralSettingsView: View {
+    @Environment(AppModel.self) private var model
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var loginError: String?
+    @AppStorage(AlertSettings.enabledKey) private var alertEnabled = AlertSettings.defaultEnabled
+    @AppStorage(AlertSettings.thresholdKey) private var thresholdGB = AlertSettings.defaultThresholdGB
 
     var body: some View {
         Form {
@@ -51,10 +54,31 @@ struct GeneralSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            Section {
+                Toggle("남은 공간이 부족하면 알림", isOn: $alertEnabled)
+                Picker("기준", selection: $thresholdGB) {
+                    ForEach(AlertSettings.thresholdChoicesGB, id: \.self) { gb in
+                        Text("\(gb) GB 미만").tag(gb)
+                    }
+                }
+                .disabled(!alertEnabled)
+            } header: {
+                Text("공간 부족 알림")
+            } footer: {
+                Text("기준 아래로 내려가면 알림을 한 번 보내고, 메뉴 막대에 경고 아이콘과 남은 공간을 표시합니다.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { launchAtLogin = LoginItem.isEnabled }
+        .onChange(of: alertEnabled) { _, enabled in
+            if enabled { Notifier.requestAuthorization() }
+            model.checkLowSpace()
+        }
+        .onChange(of: thresholdGB) { model.checkLowSpace() }
     }
 }
 
