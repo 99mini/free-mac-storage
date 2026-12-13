@@ -23,6 +23,7 @@ struct GeneralSettingsView: View {
     @AppStorage(AlertSettings.enabledKey) private var alertEnabled = AlertSettings.defaultEnabled
     @AppStorage(AlertSettings.thresholdKey) private var thresholdGB = AlertSettings.defaultThresholdGB
     @AppStorage(UpdateSettings.autoCheckKey) private var autoCheckUpdates = UpdateSettings.defaultAutoCheck
+    @AppStorage(DockSettings.showDockIconKey) private var showDockIcon = DockSettings.defaultShowDockIcon
 
     var body: some View {
         Form {
@@ -52,6 +53,13 @@ struct GeneralSettingsView: View {
                 }
                 if !Bundle.main.isAppBundle {
                     Text("개발 빌드(swift run)에서는 쓸 수 없습니다. 설치된 앱에서 설정하세요.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Toggle("Dock에 아이콘 표시", isOn: $showDockIcon)
+                    .onChange(of: showDockIcon) { _, show in DockSettings.apply(show) }
+                if !showDockIcon {
+                    Text("메뉴 막대 전용으로 동작합니다. 창과 설정은 메뉴 막대 패널에서 열 수 있습니다.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

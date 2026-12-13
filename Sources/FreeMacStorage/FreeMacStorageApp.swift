@@ -27,8 +27,9 @@ struct FreeMacStorageApp: App {
     @State private var model = AppModel()
 
     init() {
-        // `swift run`으로 실행해도 Dock과 메뉴 막대가 있는 일반 앱으로 뜨게 한다.
-        NSApplication.shared.setActivationPolicy(.regular)
+        // 설정에 따라 Dock 아이콘이 있는 일반 앱 또는 메뉴 막대 전용 앱으로 뜬다.
+        // (`swift run`으로 실행해도 일반 앱처럼 보이도록 명시적으로 지정한다.)
+        NSApplication.shared.setActivationPolicy(DockSettings.showDockIcon ? .regular : .accessory)
         #if DEBUG
         DebugSnapshot.runIfRequested()
         #endif

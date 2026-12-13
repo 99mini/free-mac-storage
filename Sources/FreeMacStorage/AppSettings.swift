@@ -1,5 +1,22 @@
-import Foundation
+import AppKit
 import FreeMacStorageCore
+
+/// Dock 아이콘 표시 설정. 끄면 메뉴 막대에서만 동작하는 앱이 된다.
+enum DockSettings {
+    static let showDockIconKey = "app.showDockIcon"
+    static let defaultShowDockIcon = true
+
+    static var showDockIcon: Bool {
+        UserDefaults.standard.object(forKey: showDockIconKey) as? Bool ?? defaultShowDockIcon
+    }
+
+    @MainActor
+    static func apply(_ show: Bool) {
+        NSApplication.shared.setActivationPolicy(show ? .regular : .accessory)
+        // 정책을 바꾸면 창이 뒤로 숨는 경우가 있어 앱을 다시 앞으로 가져온다.
+        DispatchQueue.main.async { NSApp.activate() }
+    }
+}
 
 /// 업데이트 확인 설정 (UserDefaults)
 enum UpdateSettings {
