@@ -19,8 +19,13 @@ swift run FreeMacStorage                      # run the app from source
 ./scripts/package-release.sh # build/FreeMacStorage.zip + .sha256 for GitHub Releases
 ```
 
-Release flow: bump `VERSION`, run `package-release.sh`, then
-`gh release create "v$(cat VERSION)" build/FreeMacStorage.zip build/FreeMacStorage.zip.sha256`.
+Release flow (GitHub Actions, `.github/workflows/release.yml`): bump `VERSION`, commit, then push a matching tag: `git tag "v$(cat VERSION)" && git push origin main "v$(cat VERSION)"`. The workflow does the following:
+1. Fails if the tag ≠ `v$(cat VERSION)`.
+2. Runs the tests.
+3. Runs `package-release.sh`.
+4. Publishes the zip and `.sha256`.
+
+`ci.yml` builds and tests on every push to `main` and on PRs (macos-15 runner, so code must compile with that runner's Xcode/Swift, not only the local toolchain).
 Users install/update with `curl -fsSL https://raw.githubusercontent.com/99mini/free-mac-storage/main/install.sh | bash`, which downloads `releases/latest/download/FreeMacStorage.zip`, verifies SHA-256, bundle ID and codesign, then installs. The asset names `FreeMacStorage.zip` / `.sha256` are part of that contract.
 
 Visual checks without screen-recording permission (debug builds only, code in `DebugSnapshot.swift`):
@@ -28,10 +33,11 @@ Visual checks without screen-recording permission (debug builds only, code in `D
 ```sh
 FMS_SNAPSHOT=/tmp/o.png swift run FreeMacStorage                       # overview tab
 FMS_SNAPSHOT=/tmp/o.png FMS_SNAPSHOT_VIEW=menubar swift run FreeMacStorage
-# FMS_SNAPSHOT_VIEW: overview | menubar | menubarlabel | home | settings ; FMS_SNAPSHOT_DARK=1 for dark mode
+# FMS_SNAPSHOT_VIEW: overview | menubar | menubarlabel | home | largefiles | settings ; FMS_SNAPSHOT_DARK=1 for dark mode
+# largefiles scans FMS_SNAPSHOT_ROOT (default ~/Downloads) and prints "found:" lines
 ```
 
-`ImageRenderer` cannot draw AppKit-backed controls (`ProgressView` bars render as yellow placeholders, grouped `Form` renders blank). This is why the app uses the custom `MeterBar` instead of `ProgressView` for bars.
+`ImageRenderer` cannot draw AppKit-backed controls (`ProgressView` bars, `Picker`, `List` render as yellow placeholders; grouped `Form` renders blank). For those screens, verify with printed values instead. This is why the app uses the custom `MeterBar` instead of `ProgressView` for bars.
 
 Gotchas:
 - Editor/SourceKit often reports "No such module 'FreeMacStorageCore'" and similar errors; they are false positives. Trust `swift build`.
@@ -67,6 +73,12 @@ When adding a rule, keep the test `everyDefaultTargetPassesSafetyGuard` passing.
 
 Tests use a `Sandbox` (temp dir as fake home plus a fake `darwinUserTemp`) via `SystemPaths(home:darwinUserTemp:)`. Never point tests at the real home.
 
+Other removal paths:
+- **User-picked items** (big files, uninstalled apps) go through `Cleaner.trash(_:)` and `Cleaner.uninstall(app:leftovers:)`. Each item is validated right before it is moved to the Trash. The `move:` parameter lets tests avoid touching the real Trash.
+- **App bundles** are validated with `validateApplicationBundle`: only a `.app` directly inside `SystemPaths.applicationRoots`.
+- **Rules with `requiresFullDiskAccess`** (the `trash` rule, `~/.Trash`) need that permission to read the folder. The UI checks access via `FullDiskAccess.isGranted` and offers a Finder AppleScript fallback.
+- **`ToolCleanup`** (Docker, simulators) runs fixed binaries via `CommandRunner`, which uses no shell and supplies an explicit PATH. Simulator commands call the `simctl` inside Xcode directly, because `xcrun` pops an install dialog when Xcode is missing.
+
 ### System stats (Core)
 
 - `MemoryStatus` uses the Activity Monitor "Memory Used" formula (app + wired + compressed). It also provides `footprint(of:)` per process and `pressure()` from `kern.memorystatus_level`.
@@ -85,7 +97,15 @@ Tests use a `Sandbox` (temp dir as fake home plus a fake `darwinUserTemp`) via `
   - The Overview tab and the menu bar panel each run a `.task` loop calling `refreshSystem()` every 2s, only while visible.
   - `AppModel.restartMenuBarUpdates()` runs a background loop for the menu bar label. It reads only the metrics selected in settings, at the user interval if any "live" item (CPU, memory, battery, network) is selected, otherwise every 30s. Call it whenever menu bar settings change.
 - **Menu bar label**: a status item only renders one image and one text reliably. With icons on, `MenuBarLabel.render` draws all "icon + value" segments into a single template `NSImage`. With icons off, it uses a single joined `Text`. `MenuBarSegmentsView` is shared by the label and the settings preview.
-- **Settings**: stored in `UserDefaults` via the keys in `MenuBarSettings`. The selected items are a comma-separated string ordered by `MenuBarItem.allCases`.
+- **Settings**: stored in `UserDefaults`.
+  - Keys live in `MenuBarSettings` (menu bar items, as a comma-separated string ordered by `MenuBarItem.allCases`) and in `AppSettings.swift` (`AlertSettings`, `UpdateSettings`, `DockSettings`).
+  - The Settings window has two tabs: General and Menu Bar.
+- **System integration** (`SystemIntegration.swift`, `Permissions.swift`):
+  - Launch at login uses `SMAppService.mainApp`.
+  - Notifications use `UNUserNotificationCenter` and must be guarded by `Bundle.main.isAppBundle`: they throw when the app runs via `swift run`.
+  - `LowSpaceMonitor` (core) decides when to notify, with recovery hysteresis.
+- **Updates**: `UpdateChecker` (core) reads GitHub `releases/latest`. `AppModel.installUpdate()` launches `install.sh` via `/bin/bash` detached, terminates the app, and the script reopens it by bundle ID. `install.sh` therefore only AppleScript-quits the app when `pgrep` finds it running.
+- **Tab models**: the Large Files and App Uninstaller tabs have their own `@Observable` models (`LargeFilesModel`, `UninstallerModel`) owned by `AppModel`. Removals return a `CleanupReport` that the view assigns to `AppModel.lastReport` to show the shared report sheet.
 
 ### Identifiers that must stay in sync
 
