@@ -1,7 +1,66 @@
 import SwiftUI
 
-/// 설정 창 (⌘,): 메뉴 막대에 표시할 정보와 모양
+/// 설정 창 (⌘,)
 struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettingsView()
+                .tabItem { Label("일반", systemImage: "gearshape") }
+            MenuBarSettingsView()
+                .tabItem { Label("메뉴 막대", systemImage: "menubar.rectangle") }
+        }
+        .frame(width: 480)
+    }
+}
+
+// MARK: - 일반
+
+struct GeneralSettingsView: View {
+    @State private var launchAtLogin = LoginItem.isEnabled
+    @State private var loginError: String?
+
+    var body: some View {
+        Form {
+            Section("시작") {
+                Toggle("로그인 시 자동 실행", isOn: $launchAtLogin)
+                    .disabled(!Bundle.main.isAppBundle)
+                    .onChange(of: launchAtLogin) { _, enabled in
+                        do {
+                            try LoginItem.set(enabled)
+                            loginError = nil
+                        } catch {
+                            loginError = error.localizedDescription
+                        }
+                        launchAtLogin = LoginItem.isEnabled
+                    }
+                if LoginItem.needsApproval {
+                    HStack {
+                        Text("시스템 설정 > 일반 > 로그인 항목에서 허용해야 합니다.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("로그인 항목 열기") { LoginItem.openSystemSettings() }
+                    }
+                }
+                if let loginError {
+                    Text(loginError).font(.caption).foregroundStyle(.red)
+                }
+                if !Bundle.main.isAppBundle {
+                    Text("개발 빌드(swift run)에서는 쓸 수 없습니다. 설치된 앱에서 설정하세요.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { launchAtLogin = LoginItem.isEnabled }
+    }
+}
+
+// MARK: - 메뉴 막대
+
+struct MenuBarSettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(MenuBarSettings.itemsKey) private var itemsRaw = MenuBarSettings.defaultItems
     @AppStorage(MenuBarSettings.showIconKey) private var showIcon = true
@@ -19,7 +78,7 @@ struct SettingsView: View {
             } header: {
                 Text("메뉴 막대에 표시할 정보")
             } footer: {
-                Text("여러 개를 고르면 \"·\"로 이어서 표시합니다. 메뉴 막대를 누르면 언제든 전체 상태 패널이 열립니다.")
+                Text("메뉴 막대를 누르면 언제든 전체 상태 패널이 열립니다.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -51,7 +110,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: itemsRaw) { model.restartMenuBarUpdates() }
         .onChange(of: interval) { model.restartMenuBarUpdates() }
