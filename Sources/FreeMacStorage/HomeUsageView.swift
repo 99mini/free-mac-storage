@@ -30,6 +30,7 @@ struct HomeUsageView: View {
                     systemImage: "folder.badge.questionmark",
                     description: Text("'점검 시작'을 누르면 홈 폴더의 각 항목이 얼마나 차지하는지 계산합니다. 몇 분 걸릴 수 있습니다.")
                 )
+                .frame(maxHeight: .infinity)
             } else {
                 List(model.homeUsage) { item in
                     HStack {

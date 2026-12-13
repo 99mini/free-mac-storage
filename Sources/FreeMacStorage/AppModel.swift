@@ -69,9 +69,19 @@ final class AppModel {
     var homeProgress = (done: 0, total: 0)
     private var homeTask: Task<Void, Never>?
 
+    @ObservationIgnored private var volumeTask: Task<Void, Never>?
+
     init() {
         rules = DefaultRules.all(paths: paths)
         cleaner = Cleaner(paths: paths, logger: .standard(home: paths.home))
+        // 메뉴 막대의 남은 공간 표시용. 창과 패널이 닫혀 있어도 30초마다 갱신한다.
+        let home = paths.home
+        volumeTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.volume = VolumeStatus.read(for: home)
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
     }
 
     var logFilePath: String { CleanupLogger.standard(home: paths.home).fileURL.path }
@@ -281,7 +291,10 @@ extension Int64 {
     }
 
     var formattedRate: String {
-        ByteCountFormatter.string(fromByteCount: self, countStyle: .decimal) + "/s"
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .decimal
+        formatter.allowsNonnumericFormatting = false
+        return formatter.string(fromByteCount: self) + "/s"
     }
 
     /// "13.2 GB" → ("13.2", "GB")

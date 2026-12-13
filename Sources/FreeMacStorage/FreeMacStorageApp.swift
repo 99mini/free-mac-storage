@@ -1,8 +1,14 @@
 import AppKit
 import SwiftUI
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// 창을 닫아도 메뉴 막대에서 계속 쓸 수 있도록 앱을 끝내지 않는다.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
 @main
 struct FreeMacStorageApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
 
     init() {
@@ -13,14 +19,27 @@ struct FreeMacStorageApp: App {
         #endif
     }
 
+    static let mainWindowID = "main"
+
     var body: some Scene {
-        WindowGroup("Free Mac Storage") {
+        // 단일 창: 메뉴 막대에서 "열기"를 여러 번 눌러도 창이 하나만 뜬다.
+        Window("Free Mac Storage", id: Self.mainWindowID) {
             ContentView()
                 .environment(model)
                 .frame(minWidth: 780, minHeight: 680)
                 .onAppear { NSApp.activate() }
         }
         .windowResizability(.contentMinSize)
+
+        // 메뉴 막대: 남은 디스크 공간을 표시하고, 누르면 시스템 상태 패널을 연다.
+        // 창을 닫아도 앱은 메뉴 막대에 남아 있다.
+        MenuBarExtra {
+            MenuBarPanel()
+                .environment(model)
+        } label: {
+            MenuBarLabel(model: model)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -33,16 +52,10 @@ struct ContentView: View {
             // 요약 탭에는 저장 공간 카드가 있으므로 디스크 헤더는 나머지 탭에만 둔다.
             OverviewView()
                 .tabItem { Label("요약", systemImage: "gauge.with.dots.needle.50percent") }
-            VStack(spacing: 0) {
-                VolumeHeader()
-                CleanupView()
-            }
-            .tabItem { Label("청소", systemImage: "sparkles") }
-            VStack(spacing: 0) {
-                VolumeHeader()
-                HomeUsageView()
-            }
-            .tabItem { Label("홈 폴더 점검", systemImage: "folder") }
+            TabPage { CleanupView() }
+                .tabItem { Label("청소", systemImage: "sparkles") }
+            TabPage { HomeUsageView() }
+                .tabItem { Label("홈 폴더 점검", systemImage: "folder") }
         }
         .padding(12)
         .task { await model.scanRules() }
@@ -53,6 +66,21 @@ struct ContentView: View {
         )) {
             if let report = model.lastReport { ReportSheet(report: report) }
         }
+    }
+}
+
+/// 디스크 헤더 + 탭 내용. 내용이 짧아도 헤더가 항상 맨 위에 붙도록 창 높이를 다 채운다.
+struct TabPage<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VolumeHeader()
+            Divider()
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 

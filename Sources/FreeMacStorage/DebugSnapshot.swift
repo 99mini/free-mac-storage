@@ -15,9 +15,14 @@ enum DebugSnapshot {
             await model.scanRules()
             model.refreshSystem()
 
-            let view = OverviewContent()
+            // FMS_SNAPSHOT_VIEW: overview (기본) | menubar | home
+            let content: AnyView = switch ProcessInfo.processInfo.environment["FMS_SNAPSHOT_VIEW"] {
+            case "menubar": AnyView(MenuBarPanel())
+            case "home": AnyView(TabPage { HomeUsageView() }.frame(width: 820, height: 560))
+            default: AnyView(OverviewContent().frame(width: 820))
+            }
+            let view = content
                 .environment(model)
-                .frame(width: 820)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.colorScheme, dark ? .dark : .light)
             let renderer = ImageRenderer(content: view)

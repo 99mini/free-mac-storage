@@ -35,6 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/99mini/free-mac-storage/main/instal
   - 개발 도구 캐시 (바로 삭제): npm, pnpm, Yarn, Homebrew, Gradle, Xcode DerivedData
   - 검토 필요 (휴지통으로 이동): Android AVD와 SDK, iOS 시뮬레이터 기기, Haskell 도구
 - **홈 폴더 점검**: 홈 폴더 안 항목별 크기를 보여줍니다. 이 화면은 아무것도 지우지 않습니다.
+- **메뉴 막대**: 내장 디스크의 남은 공간을 표시합니다. 누르면 CPU, 메모리, 저장 공간, 배터리, 네트워크 상태를 보여주는 패널이 열립니다. 창을 닫아도 메뉴 막대에 남아 있고, 패널에서 앱을 다시 열거나 종료할 수 있습니다.
 
 ## 안전장치
 
