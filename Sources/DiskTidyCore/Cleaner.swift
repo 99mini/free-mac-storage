@@ -1,0 +1,148 @@
+import Foundation
+
+public struct CleanupFailure: Sendable, Hashable {
+    public let path: String
+    public let reason: String
+}
+
+public struct SkippedRule: Sendable, Hashable {
+    public let title: String
+    public let reason: String
+}
+
+public struct CleanupReport: Sendable {
+    public var deletedCount = 0
+    public var trashedCount = 0
+    public var failures: [CleanupFailure] = []
+    public var skipped: [SkippedRule] = []
+    public var availableBefore: Int64?
+    public var availableAfter: Int64?
+
+    /// 폴더 크기 합이 아니라 정리 전후 디스크 여유 공간의 차이.
+    public var freedBytes: Int64? {
+        guard let before = availableBefore, let after = availableAfter else { return nil }
+        return max(0, after - before)
+    }
+}
+
+public struct Cleaner: Sendable {
+    public let paths: SystemPaths
+    private let safety: SafetyGuard
+    private let logger: CleanupLogger?
+
+    public init(paths: SystemPaths, logger: CleanupLogger? = nil) {
+        self.paths = paths
+        self.safety = SafetyGuard(paths: paths)
+        self.logger = logger
+    }
+
+    /// 실행 중이라서 이 규칙을 막는 앱 목록.
+    public func blockers(for rule: CleanupRule, runningBundleIDs: Set<String>) -> [BlockingApp] {
+        rule.blockingApps.filter { runningBundleIDs.contains($0.bundleID) }
+    }
+
+    /// 규칙을 실행하면 실제로 정리될 항목 목록. 아무것도 지우지 않는다.
+    public func plan(for rule: CleanupRule) throws -> [URL] {
+        let fm = FileManager.default
+        var items: [URL] = []
+        for target in rule.targets {
+            guard Self.itemExists(target.url) else { continue }
+            switch target.scope {
+            case .wholeItem:
+                try safety.validateRemovable(target.url)
+                items.append(target.url)
+            case .contents:
+                try safety.validateContainer(target.url)
+                let children = try fm.contentsOfDirectory(at: target.url, includingPropertiesForKeys: nil, options: [])
+                for child in children {
+                    try safety.validateRemovable(child)
+                    items.append(child)
+                }
+            }
+        }
+        return items
+    }
+
+    public func run(rules: [CleanupRule], runningBundleIDs: Set<String>) -> CleanupReport {
+        let fm = FileManager.default
+        var report = CleanupReport()
+        report.availableBefore = VolumeStatus.read(for: paths.home)?.available
+        logger?.log("정리 시작: \(rules.map(\.id).joined(separator: ", "))")
+
+        for rule in rules {
+            let blocking = blockers(for: rule, runningBundleIDs: runningBundleIDs)
+            if !blocking.isEmpty {
+                let names = blocking.map(\.name).joined(separator: ", ")
+                report.skipped.append(SkippedRule(title: rule.title, reason: "\(names) 실행 중"))
+                logger?.log("건너뜀 \(rule.id): \(names) 실행 중")
+                continue
+            }
+
+            let items: [URL]
+            do {
+                items = try plan(for: rule)
+            } catch {
+                report.skipped.append(SkippedRule(title: rule.title, reason: error.localizedDescription))
+                logger?.log("건너뜀 \(rule.id): \(error.localizedDescription)")
+                continue
+            }
+
+            for item in items {
+                do {
+                    // 계획과 실행 사이에 경로가 바뀌었을 수 있으니 한 번 더 검사한다.
+                    try safety.validateRemovable(item)
+                    switch rule.method {
+                    case .delete:
+                        try fm.removeItem(at: item)
+                        report.deletedCount += 1
+                        logger?.log("삭제 \(item.path)")
+                    case .trash:
+                        try fm.trashItem(at: item, resultingItemURL: nil)
+                        report.trashedCount += 1
+                        logger?.log("휴지통 \(item.path)")
+                    }
+                } catch {
+                    report.failures.append(CleanupFailure(path: item.path, reason: error.localizedDescription))
+                    logger?.log("실패 \(item.path): \(error.localizedDescription)")
+                }
+            }
+        }
+
+        report.availableAfter = VolumeStatus.read(for: paths.home)?.available
+        if let freed = report.freedBytes {
+            logger?.log("정리 끝: 확보 \(freed) bytes")
+        }
+        return report
+    }
+
+    /// 깨진 심볼릭 링크도 "존재"로 본다 (링크 자체는 정리 대상).
+    static func itemExists(_ url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+    }
+}
+
+/// ~/Library/Logs/DiskTidy/cleanup.log 에 정리 기록을 남긴다.
+public struct CleanupLogger: Sendable {
+    public let fileURL: URL
+
+    public init(fileURL: URL) {
+        self.fileURL = fileURL
+    }
+
+    public static func standard(home: URL) -> CleanupLogger {
+        CleanupLogger(fileURL: home.appendingPathComponent("Library/Logs/DiskTidy/cleanup.log"))
+    }
+
+    public func log(_ message: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
+        let fm = FileManager.default
+        try? fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: fileURL.path) {
+            fm.createFile(atPath: fileURL.path, contents: nil)
+        }
+        guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data(line.utf8))
+    }
+}

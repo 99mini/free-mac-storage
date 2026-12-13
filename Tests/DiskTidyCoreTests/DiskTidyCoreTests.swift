@@ -1,0 +1,184 @@
+import Foundation
+import Testing
+@testable import DiskTidyCore
+
+/// 테스트마다 임시 폴더를 가짜 홈으로 쓴다. 실제 홈 폴더는 건드리지 않는다.
+final class Sandbox {
+    let root: URL
+    let home: URL
+    let outside: URL
+    let paths: SystemPaths
+
+    init() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DiskTidyTests-\(UUID().uuidString)", isDirectory: true)
+        home = root.appendingPathComponent("home", isDirectory: true)
+        outside = root.appendingPathComponent("outside", isDirectory: true)
+        // darwinUserTemp: <root>/vf/T  → 복제본 폴더: <root>/vf/X/com.google.Chrome.code_sign_clone
+        let temp = root.appendingPathComponent("vf/T", isDirectory: true)
+        for dir in [home, outside, temp] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        paths = SystemPaths(home: home, darwinUserTemp: temp)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    @discardableResult
+    func file(_ url: URL, bytes: Int = 4096) throws -> URL {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 7, count: bytes).write(to: url)
+        return url
+    }
+
+    func exists(_ url: URL) -> Bool { Cleaner.itemExists(url) }
+}
+
+@Suite struct SafetyGuardTests {
+    @Test func allowsItemsInsideHome() throws {
+        let box = try Sandbox()
+        let guard_ = SafetyGuard(paths: box.paths)
+        try guard_.validateRemovable(box.home.appendingPathComponent(".npm/_cacache"))
+    }
+
+    @Test func rejectsProtectedFolders() throws {
+        let box = try Sandbox()
+        let guard_ = SafetyGuard(paths: box.paths)
+        for rel in ["Documents", "Library", "Library/Caches", "Desktop", ".ssh"] {
+            #expect(throws: SafetyError.self) {
+                try guard_.validateRemovable(box.home.appendingPathComponent(rel))
+            }
+        }
+        #expect(throws: SafetyError.self) { try guard_.validateContainer(box.home) }
+    }
+
+    @Test func rejectsPathsOutsideAllowedRoots() throws {
+        let box = try Sandbox()
+        let guard_ = SafetyGuard(paths: box.paths)
+        #expect(throws: SafetyError.self) {
+            try guard_.validateRemovable(box.outside.appendingPathComponent("data"))
+        }
+        // ".."로 홈 밖으로 나가는 경로
+        #expect(throws: SafetyError.self) {
+            try guard_.validateRemovable(box.home.appendingPathComponent("../outside/data"))
+        }
+    }
+
+    @Test func rejectsSymlinkedContainer() throws {
+        let box = try Sandbox()
+        let guard_ = SafetyGuard(paths: box.paths)
+        let link = box.home.appendingPathComponent("Library/Caches/Homebrew")
+        try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: box.outside)
+        #expect(throws: SafetyError.symbolicLinkContainer(link.path)) { try guard_.validateContainer(link) }
+    }
+
+    @Test func allowsChromeCloneChildrenButNotItsParent() throws {
+        let box = try Sandbox()
+        let guard_ = SafetyGuard(paths: box.paths)
+        let clones = try #require(box.paths.chromeCodeSignClones)
+        try guard_.validateContainer(clones)
+        try guard_.validateRemovable(clones.appendingPathComponent("code_sign_clone.abc"))
+        #expect(throws: SafetyError.self) {
+            try guard_.validateRemovable(clones.deletingLastPathComponent().appendingPathComponent("other"))
+        }
+    }
+}
+
+@Suite struct CleanerTests {
+    @Test func deletesWholeItemTargets() throws {
+        let box = try Sandbox()
+        let cache = box.home.appendingPathComponent(".npm/_cacache")
+        try box.file(cache.appendingPathComponent("index/a"))
+        let keep = try box.file(box.home.appendingPathComponent(".npm/.npmrc-keep"))
+
+        let rule = try #require(DefaultRules.all(paths: box.paths).first { $0.id == "npm-cache" })
+        let report = Cleaner(paths: box.paths).run(rules: [rule], runningBundleIDs: [])
+
+        #expect(report.deletedCount == 1)
+        #expect(report.failures.isEmpty)
+        #expect(!box.exists(cache))
+        #expect(box.exists(keep))
+    }
+
+    @Test func contentsScopeKeepsFolderAndDoesNotFollowSymlinks() throws {
+        let box = try Sandbox()
+        let clones = try #require(box.paths.chromeCodeSignClones)
+        try box.file(clones.appendingPathComponent("code_sign_clone.1/Google Chrome.app/bin"))
+        try box.file(clones.appendingPathComponent("code_sign_clone.2/bin"))
+        // 복제본 폴더 안의 링크가 바깥 데이터를 가리켜도 링크만 지워져야 한다.
+        let precious = try box.file(box.outside.appendingPathComponent("precious"))
+        try FileManager.default.createSymbolicLink(
+            at: clones.appendingPathComponent("link"), withDestinationURL: box.outside)
+
+        let rule = try #require(DefaultRules.all(paths: box.paths).first { $0.id == "chrome-code-sign-clone" })
+        let report = Cleaner(paths: box.paths).run(rules: [rule], runningBundleIDs: [])
+
+        #expect(report.deletedCount == 3)
+        #expect(box.exists(clones))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: clones.path).isEmpty)
+        #expect(box.exists(precious))
+    }
+
+    @Test func skipsRuleWhenBlockingAppIsRunning() throws {
+        let box = try Sandbox()
+        let clones = try #require(box.paths.chromeCodeSignClones)
+        let clone = try box.file(clones.appendingPathComponent("code_sign_clone.1/bin"))
+
+        let rule = try #require(DefaultRules.all(paths: box.paths).first { $0.id == "chrome-code-sign-clone" })
+        let report = Cleaner(paths: box.paths).run(rules: [rule], runningBundleIDs: ["com.google.Chrome"])
+
+        #expect(report.skipped.count == 1)
+        #expect(report.deletedCount == 0)
+        #expect(box.exists(clone))
+    }
+
+    @Test func planDoesNotModifyAnything() throws {
+        let box = try Sandbox()
+        let cache = try box.file(box.home.appendingPathComponent("Library/Caches/Homebrew/downloads/x.tar.gz"))
+        let rule = try #require(DefaultRules.all(paths: box.paths).first { $0.id == "homebrew-cache" })
+
+        let items = try Cleaner(paths: box.paths).plan(for: rule)
+
+        #expect(items.map(\.lastPathComponent) == ["downloads"])
+        #expect(box.exists(cache))
+    }
+
+    @Test func missingTargetsAreIgnored() throws {
+        let box = try Sandbox()
+        let rules = DefaultRules.all(paths: box.paths)
+        let report = Cleaner(paths: box.paths).run(rules: rules.filter { $0.risk == .safe }, runningBundleIDs: [])
+        #expect(report.failures.isEmpty)
+        #expect(report.skipped.isEmpty)
+        #expect(report.deletedCount == 0)
+    }
+
+    @Test func everyDefaultTargetPassesSafetyGuard() throws {
+        let box = try Sandbox()
+        let guard_ = SafetyGuard(paths: box.paths)
+        for rule in DefaultRules.all(paths: box.paths) {
+            for target in rule.targets {
+                switch target.scope {
+                case .wholeItem: try guard_.validateRemovable(target.url)
+                case .contents: try guard_.validateContainer(target.url)
+                }
+            }
+        }
+    }
+}
+
+@Suite struct DirectorySizerTests {
+    @Test func sumsFilesAndIgnoresSymlinks() throws {
+        let box = try Sandbox()
+        let dir = box.home.appendingPathComponent("data")
+        try box.file(dir.appendingPathComponent("a"), bytes: 100_000)
+        try box.file(dir.appendingPathComponent("sub/b"), bytes: 100_000)
+        try box.file(box.outside.appendingPathComponent("big"), bytes: 1_000_000)
+        try FileManager.default.createSymbolicLink(
+            at: dir.appendingPathComponent("link"), withDestinationURL: box.outside)
+
+        let size = DirectorySizer.allocatedSize(of: dir)
+        #expect(size >= 200_000)
+        #expect(size < 1_000_000)
+    }
+}
