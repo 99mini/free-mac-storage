@@ -323,6 +323,74 @@ final class Sandbox {
     }
 }
 
+@Suite struct AppUninstallerTests {
+    func makeApp(_ box: Sandbox, root: URL, name: String, bundleID: String) throws -> URL {
+        let app = root.appendingPathComponent("\(name).app")
+        let plist: [String: Any] = ["CFBundleIdentifier": bundleID, "CFBundleName": name, "CFBundleShortVersionString": "1.0"]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try data.write(to: app.appendingPathComponent("Contents/Info.plist"))
+        return app
+    }
+
+    @Test func listsAppsExceptAppleAndExcluded() throws {
+        let box = try Sandbox()
+        let apps = box.root.appendingPathComponent("Applications")
+        _ = try makeApp(box, root: apps, name: "Slack", bundleID: "com.tinyspeck.slackmacgap")
+        _ = try makeApp(box, root: apps, name: "Safari", bundleID: "com.apple.Safari")
+        _ = try makeApp(box, root: apps, name: "Free Mac Storage", bundleID: "dev.freemacstorage.FreeMacStorage")
+        try box.file(apps.appendingPathComponent("readme.txt"))
+
+        let found = AppUninstaller.installedApps(in: [apps], excludedBundleIDs: ["dev.freemacstorage.FreeMacStorage"])
+        #expect(found.map(\.name) == ["Slack"])
+        #expect(found.first?.version == "1.0")
+    }
+
+    @Test func findsLeftoversByBundleIDAndName() throws {
+        let box = try Sandbox()
+        let lib = box.home.appendingPathComponent("Library")
+        let apps = box.root.appendingPathComponent("Applications")
+        let url = try makeApp(box, root: apps, name: "Slack", bundleID: "com.tinyspeck.slackmacgap")
+        let app = try #require(AppUninstaller.app(at: url))
+        try box.file(lib.appendingPathComponent("Caches/com.tinyspeck.slackmacgap/x"))
+        try box.file(lib.appendingPathComponent("Preferences/com.tinyspeck.slackmacgap.plist"))
+        try box.file(lib.appendingPathComponent("Application Support/Slack/x"))
+        try box.file(lib.appendingPathComponent("Group Containers/ABCDE12345.com.tinyspeck.slackmacgap/x"))
+        try box.file(lib.appendingPathComponent("Caches/com.other.app/x"))
+
+        let leftovers = AppUninstaller.leftovers(for: app, home: box.home)
+        let names = Dictionary(uniqueKeysWithValues: leftovers.map { ($0.url.lastPathComponent, $0.matchedByName) })
+        #expect(names == [
+            "com.tinyspeck.slackmacgap": false,
+            "com.tinyspeck.slackmacgap.plist": false,
+            "Slack": true,
+            "ABCDE12345.com.tinyspeck.slackmacgap": false,
+        ])
+    }
+
+    @Test func uninstallOnlyAcceptsBundlesDirectlyInApplicationRoots() throws {
+        let box = try Sandbox()
+        let apps = box.root.appendingPathComponent("Applications")
+        let paths = SystemPaths(home: box.home, darwinUserTemp: nil, applicationRoots: [apps])
+        let appURL = try makeApp(box, root: apps, name: "Slack", bundleID: "com.tinyspeck.slackmacgap")
+        let nested = try makeApp(box, root: apps.appendingPathComponent("Sub"), name: "Nested", bundleID: "x.nested")
+        let cache = try box.file(box.home.appendingPathComponent("Library/Caches/com.tinyspeck.slackmacgap/x"))
+            .deletingLastPathComponent()
+        let app = try #require(AppUninstaller.app(at: appURL))
+        let leftover = AppLeftover(url: cache, kind: "캐시", matchedByName: false)
+
+        var moved: [String] = []
+        let report = Cleaner(paths: paths).uninstall(app: app, leftovers: [leftover]) { moved.append($0.lastPathComponent) }
+        #expect(moved == ["Slack.app", "com.tinyspeck.slackmacgap"])
+        #expect(report.trashedCount == 2)
+
+        let guard_ = SafetyGuard(paths: paths)
+        #expect(throws: SafetyError.self) { try guard_.validateApplicationBundle(nested) }
+        #expect(throws: SafetyError.self) { try guard_.validateApplicationBundle(apps) }
+        #expect(throws: SafetyError.self) { try guard_.validateApplicationBundle(cache) }
+    }
+}
+
 @Suite struct ToolCleanupTests {
     @Test func parsesDockerSizes() {
         #expect(ToolCleanup.parseDockerSize("1.53GB") == 1_530_000_000)

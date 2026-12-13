@@ -146,13 +146,42 @@ public struct Cleaner: Sendable {
     /// - Parameter move: 테스트에서 실제 휴지통 대신 다른 동작을 넣을 때 쓴다.
     public func trash(
         _ urls: [URL],
-        move: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+        move: (URL) throws -> Void = Cleaner.moveToTrash
+    ) -> CleanupReport {
+        let safety = safety
+        let items: [TrashItem] = urls.map { ($0, { try safety.validateRemovable($0) }) }
+        return trash(items, move: move)
+    }
+
+    /// (옮길 항목, 옮기기 직전에 실행할 안전 검사)
+    private typealias TrashItem = (url: URL, validate: (URL) throws -> Void)
+
+    /// 앱 제거: 앱 번들(응용 프로그램 폴더 바로 아래만 허용)과 고른 남은 파일을 휴지통으로 옮긴다.
+    public func uninstall(
+        app: InstalledApp,
+        leftovers: [AppLeftover],
+        move: (URL) throws -> Void = Cleaner.moveToTrash
+    ) -> CleanupReport {
+        let safety = safety
+        let items: [TrashItem] = [(app.url, { try safety.validateApplicationBundle($0) })]
+            + leftovers.map { ($0.url, { try safety.validateRemovable($0) }) }
+        logger?.log("앱 제거: \(app.name) (\(app.bundleID))")
+        return trash(items, move: move)
+    }
+
+    public static func moveToTrash(_ url: URL) throws {
+        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    }
+
+    private func trash(
+        _ items: [TrashItem],
+        move: (URL) throws -> Void
     ) -> CleanupReport {
         var report = CleanupReport()
         report.availableBefore = VolumeStatus.read(for: paths.home)?.available
-        for url in urls {
+        for (url, validate) in items {
             do {
-                try safety.validateRemovable(url)
+                try validate(url)
                 try move(url)
                 report.trashedCount += 1
                 logger?.log("휴지통 \(url.path)")
@@ -166,7 +195,7 @@ public struct Cleaner: Sendable {
     }
 
     /// 깨진 심볼릭 링크도 "존재"로 본다 (링크 자체는 정리 대상).
-    static func itemExists(_ url: URL) -> Bool {
+    public static func itemExists(_ url: URL) -> Bool {
         (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
     }
 }

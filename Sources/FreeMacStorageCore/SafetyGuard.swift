@@ -23,6 +23,7 @@ public struct SafetyGuard: Sendable {
     private let allowedRoots: [String]
     private let protectedPaths: Set<String>
     private let clearableContainers: Set<String>
+    private let applicationRoots: [String]
 
     static let protectedHomeRelative = [
         "", "Library", "Library/Application Support", "Library/Caches", "Library/Containers",
@@ -50,6 +51,17 @@ public struct SafetyGuard: Sendable {
         }
         protectedPaths = Set(home + Self.protectedSystem.map { Self.resolve(URL(fileURLWithPath: $0)) })
         clearableContainers = Set(Self.clearableHomeRelative.map { Self.resolve(paths.home.appendingPathComponent($0)) })
+        applicationRoots = paths.applicationRoots.map(Self.resolve)
+    }
+
+    /// 앱 제거: 응용 프로그램 폴더 바로 아래의 `.app` 번들만 허용한다.
+    public func validateApplicationBundle(_ url: URL) throws {
+        let resolved = Self.resolveParent(url)
+        let parent = (resolved as NSString).deletingLastPathComponent
+        guard url.pathExtension == "app",
+              applicationRoots.contains(parent),
+              !Self.isSymbolicLink(url)
+        else { throw SafetyError.outsideAllowedRoots(url.path) }
     }
 
     /// 지울(또는 휴지통으로 옮길) 항목을 검사한다.

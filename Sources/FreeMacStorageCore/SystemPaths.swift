@@ -6,10 +6,16 @@ public struct SystemPaths: Sendable {
     public let home: URL
     /// `confstr(_CS_DARWIN_USER_TEMP_DIR)` 결과 (예: /var/folders/xx/yyyy/T/)
     public let darwinUserTemp: URL?
+    /// 앱 제거 기능이 앱을 찾고 지울 수 있는 폴더 (기본: /Applications, ~/Applications)
+    public let applicationRoots: [URL]
 
-    public init(home: URL, darwinUserTemp: URL?) {
+    public init(home: URL, darwinUserTemp: URL?, applicationRoots: [URL]? = nil) {
         self.home = home.standardizedFileURL
         self.darwinUserTemp = darwinUserTemp?.standardizedFileURL
+        self.applicationRoots = (applicationRoots ?? [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            home.appendingPathComponent("Applications", isDirectory: true),
+        ]).map(\.standardizedFileURL)
     }
 
     public static var current: SystemPaths {

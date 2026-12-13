@@ -43,6 +43,8 @@ final class AppModel {
     private let cleaner: Cleaner
     /// "큰 파일" 탭
     let largeFiles: LargeFilesModel
+    /// "앱 제거" 탭
+    let uninstaller: UninstallerModel
 
     var volume: VolumeStatus?
     var sizes: [String: SizeState] = [:]
@@ -77,6 +79,7 @@ final class AppModel {
         rules = DefaultRules.all(paths: paths)
         cleaner = Cleaner(paths: paths, logger: .standard(home: paths.home))
         largeFiles = LargeFilesModel(home: paths.home, cleaner: cleaner)
+        uninstaller = UninstallerModel(paths: paths, cleaner: cleaner)
         restartMenuBarUpdates()
         startUpdateChecks()
     }

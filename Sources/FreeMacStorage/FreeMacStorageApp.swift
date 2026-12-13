@@ -77,6 +77,8 @@ struct ContentView: View {
                 .tabItem { Label("청소", systemImage: "sparkles") }
             TabPage { LargeFilesView() }
                 .tabItem { Label("큰 파일", systemImage: "doc.text.magnifyingglass") }
+            TabPage { UninstallerView() }
+                .tabItem { Label("앱 제거", systemImage: "xmark.app") }
             TabPage { HomeUsageView() }
                 .tabItem { Label("홈 폴더 점검", systemImage: "folder") }
         }
