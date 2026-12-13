@@ -278,6 +278,51 @@ final class Sandbox {
     }
 }
 
+@Suite struct LargeFileFinderTests {
+    @Test func findsLargeFilesAndOldInstallersOnly() throws {
+        let box = try Sandbox()
+        let downloads = box.home.appendingPathComponent("Downloads")
+        let big = try box.file(downloads.appendingPathComponent("movie.mov"), bytes: 2_000_000)
+        let oldDMG = try box.file(downloads.appendingPathComponent("Setup.dmg"), bytes: 10_000)
+        try box.file(downloads.appendingPathComponent("New.pkg"), bytes: 10_000)
+        try box.file(downloads.appendingPathComponent("note.txt"), bytes: 10_000)
+        try box.file(downloads.appendingPathComponent(".hidden.iso"), bytes: 2_000_000)
+        try box.file(downloads.appendingPathComponent("Tool.app/Contents/MacOS/big"), bytes: 2_000_000)
+        let now = Date()
+        try FileManager.default.setAttributes(
+            [.modificationDate: now.addingTimeInterval(-60 * 24 * 3600)], ofItemAtPath: oldDMG.path)
+
+        let found = LargeFileFinder.scan(
+            root: downloads, home: box.home, criteria: LargeFileCriteria(minimumSize: 1_000_000), now: now)
+
+        #expect(found.map(\.url.lastPathComponent) == ["movie.mov", "Setup.dmg"])
+        #expect(found.first { $0.url.lastPathComponent == big.lastPathComponent }?.reasons == [.large])
+        #expect(found.first { $0.url.lastPathComponent == "Setup.dmg" }?.reasons == [.oldInstaller])
+    }
+
+    @Test func skipsLibraryWhenScanningHome() throws {
+        let box = try Sandbox()
+        try box.file(box.home.appendingPathComponent("Library/Caches/huge.bin"), bytes: 2_000_000)
+        try box.file(box.home.appendingPathComponent("Documents/huge.bin"), bytes: 2_000_000)
+        let found = LargeFileFinder.scan(
+            root: box.home, home: box.home, criteria: LargeFileCriteria(minimumSize: 1_000_000))
+        #expect(found.map { $0.url.deletingLastPathComponent().lastPathComponent } == ["Documents"])
+    }
+
+    @Test func trashValidatesEachItem() throws {
+        let box = try Sandbox()
+        let inside = try box.file(box.home.appendingPathComponent("Downloads/a.dmg"))
+        let outside = try box.file(box.outside.appendingPathComponent("b.dmg"))
+        var moved: [URL] = []
+        let report = Cleaner(paths: box.paths).trash([inside, outside, box.home.appendingPathComponent("Documents")]) {
+            moved.append($0)
+        }
+        #expect(moved == [inside])
+        #expect(report.trashedCount == 1)
+        #expect(report.failures.count == 2)
+    }
+}
+
 @Suite struct ToolCleanupTests {
     @Test func parsesDockerSizes() {
         #expect(ToolCleanup.parseDockerSize("1.53GB") == 1_530_000_000)

@@ -141,6 +141,30 @@ public struct Cleaner: Sendable {
         return report
     }
 
+    /// 사용자가 고른 항목(큰 파일, 앱과 남은 파일 등)을 휴지통으로 옮긴다.
+    /// 각 항목은 옮기기 직전에 안전 검사를 거친다.
+    /// - Parameter move: 테스트에서 실제 휴지통 대신 다른 동작을 넣을 때 쓴다.
+    public func trash(
+        _ urls: [URL],
+        move: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    ) -> CleanupReport {
+        var report = CleanupReport()
+        report.availableBefore = VolumeStatus.read(for: paths.home)?.available
+        for url in urls {
+            do {
+                try safety.validateRemovable(url)
+                try move(url)
+                report.trashedCount += 1
+                logger?.log("휴지통 \(url.path)")
+            } catch {
+                report.failures.append(CleanupFailure(path: url.path, reason: error.localizedDescription))
+                logger?.log("실패 \(url.path): \(error.localizedDescription)")
+            }
+        }
+        report.availableAfter = VolumeStatus.read(for: paths.home)?.available
+        return report
+    }
+
     /// 깨진 심볼릭 링크도 "존재"로 본다 (링크 자체는 정리 대상).
     static func itemExists(_ url: URL) -> Bool {
         (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil

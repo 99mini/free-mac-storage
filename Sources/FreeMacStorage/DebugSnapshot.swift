@@ -19,9 +19,24 @@ enum DebugSnapshot {
                 print("menubar:", model.menuBarText(items: MenuBarSettings.currentItems, showLabels: showLabels))
             }
 
-            // FMS_SNAPSHOT_VIEW: overview (기본) | menubar | home | settings
-            let content: AnyView = switch ProcessInfo.processInfo.environment["FMS_SNAPSHOT_VIEW"] {
+            let viewName = ProcessInfo.processInfo.environment["FMS_SNAPSHOT_VIEW"]
+            if viewName == "largefiles" {
+                model.largeFiles.minimumSizeMB = 100
+                if let root = ProcessInfo.processInfo.environment["FMS_SNAPSHOT_ROOT"] {
+                    model.largeFiles.root = URL(fileURLWithPath: root)
+                }
+                model.largeFiles.scan()
+                while model.largeFiles.isScanning { try? await Task.sleep(for: .milliseconds(200)) }
+                model.largeFiles.selection = Set(model.largeFiles.results.prefix(2).map(\.id))
+                for file in model.largeFiles.results {
+                    print("found:", file.url.lastPathComponent, file.size.formattedBytes, file.reasons.map(\.rawValue).sorted())
+                }
+            }
+
+            // FMS_SNAPSHOT_VIEW: overview (기본) | menubar | menubarlabel | home | largefiles | settings
+            let content: AnyView = switch viewName {
             case "menubar": AnyView(MenuBarPanel())
+            case "largefiles": AnyView(TabPage { LargeFilesView() }.frame(width: 900, height: 640))
             case "settings": AnyView(SettingsView())
             case "menubarlabel":
                 // 실제 메뉴 막대에 들어가는 템플릿 이미지를 밝은/어두운 막대 위에 그려 본다.

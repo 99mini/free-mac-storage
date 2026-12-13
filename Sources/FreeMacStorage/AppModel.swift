@@ -41,6 +41,8 @@ final class AppModel {
     let paths = SystemPaths.current
     let rules: [CleanupRule]
     private let cleaner: Cleaner
+    /// "큰 파일" 탭
+    let largeFiles: LargeFilesModel
 
     var volume: VolumeStatus?
     var sizes: [String: SizeState] = [:]
@@ -74,6 +76,7 @@ final class AppModel {
     init() {
         rules = DefaultRules.all(paths: paths)
         cleaner = Cleaner(paths: paths, logger: .standard(home: paths.home))
+        largeFiles = LargeFilesModel(home: paths.home, cleaner: cleaner)
         restartMenuBarUpdates()
         startUpdateChecks()
     }
