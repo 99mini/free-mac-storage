@@ -1,13 +1,35 @@
+<p align="center">
+  <img src="Resources/AppIcon-1024.png" width="128" alt="Free Mac Storage 아이콘">
+</p>
+
 # Free Mac Storage
 
-맥 저장공간을 **안전하게** 점검하고 정리하는 가벼운 macOS 앱 (SwiftUI, 외부 의존성 없음).
+맥 저장공간과 메모리를 **안전하게** 점검하고 정리하는 가벼운 macOS 앱입니다. SwiftUI로 만들었고 외부 의존성이 없으며, 앱 크기는 약 1MB입니다.
+
+## 설치
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/99mini/free-mac-storage/main/install.sh | bash
+```
+
+- [GitHub Releases](https://github.com/99mini/free-mac-storage/releases)에서 최신 버전을 받아 체크섬(SHA-256)을 확인한 뒤 `/Applications`에 설치합니다.
+- 특정 버전을 설치하려면 `... | FMS_VERSION=v0.2.0 bash`처럼 실행합니다.
+- 다시 실행하면 최신 버전으로 업데이트됩니다.
+- macOS 14 (Sonoma) 이상이 필요하며, Apple Silicon과 Intel을 모두 지원합니다.
+- 삭제하려면 `/Applications/Free Mac Storage.app`을 휴지통으로 옮기면 됩니다.
+
+> 이 앱은 Apple 공증을 받지 않았습니다. 위 `curl` 설치로는 바로 실행됩니다. 하지만 브라우저로 zip을 받아 직접 열면 Gatekeeper가 막을 수 있습니다. 그럴 때는 Finder에서 앱을 우클릭해 "열기"를 누르세요.
 
 ## 기능
 
-- **내장 디스크 상태**: 전체, 사용, 남은 공간을 보여줍니다.
-- **청소**: 미리 정해 둔 규칙에 맞는 항목의 크기를 점검하고, 선택한 것만 정리합니다.
-  - 안전 항목 (바로 삭제): Chrome 코드 서명 복제본, npm, pnpm, Yarn, Homebrew, Gradle 캐시, Xcode DerivedData
-  - 검토 항목 (휴지통으로 이동): Android AVD와 SDK, iOS 시뮬레이터 기기, Haskell 도구
+- **요약**
+  - **메모리 사용량**: 활동 모니터의 "사용된 메모리"와 같은 기준으로 보여줍니다. 앱, 고정, 압축 메모리로 나눠 표시하고, 3초마다 새로 고칩니다.
+  - **정크 파일**: 앱 캐시, 앱 로그, Chrome 코드 서명 복제본의 크기를 합산합니다. "정리" 버튼 하나로 지울 수 있습니다.
+  - **메모리를 많이 쓰는 앱**: 상위 앱 목록을 보여주고, 정상 종료를 요청할 수 있습니다. 저장하지 않은 작업이 있으면 앱이 먼저 물어봅니다.
+- **청소**: 항목별로 크기를 확인하고, 선택한 것만 정리합니다.
+  - 정크 파일 (바로 삭제): 앱 캐시, 앱 로그, Chrome 코드 서명 복제본
+  - 개발 도구 캐시 (바로 삭제): npm, pnpm, Yarn, Homebrew, Gradle, Xcode DerivedData
+  - 검토 필요 (휴지통으로 이동): Android AVD와 SDK, iOS 시뮬레이터 기기, Haskell 도구
 - **홈 폴더 점검**: 홈 폴더 안 항목별 크기를 보여줍니다. 이 화면은 아무것도 지우지 않습니다.
 
 ## 안전장치
@@ -15,33 +37,47 @@
 1. 정리 대상 경로는 [`DefaultRules.swift`](Sources/FreeMacStorageCore/DefaultRules.swift)에 고정되어 있습니다. 앱은 그 밖의 경로를 지우지 않습니다.
 2. 지우기 직전에 [`SafetyGuard`](Sources/FreeMacStorageCore/SafetyGuard.swift)가 경로를 다시 검사합니다.
    - 홈 폴더(또는 Chrome 복제본 폴더) 안에 있어야 합니다.
-   - 홈, `~/Documents`, `~/Library` 같은 주요 폴더 자체는 절대 지우지 않습니다.
+   - 홈, `~/Documents`, `~/Library`, `~/Library/Caches` 같은 주요 폴더 자체는 절대 지우지 않습니다.
    - 안을 비울 폴더가 심볼릭 링크면 거부합니다. 링크를 따라가 다른 곳을 지우는 것을 막기 위해서입니다.
-3. 관련 앱이 실행 중이면 그 규칙은 건너뜁니다. 예를 들어 Chrome이 켜져 있으면 Chrome 복제본을 정리하지 않습니다.
-4. 정리하기 전에 확인 창에서 대상 항목을 보여줍니다.
-5. 결과에는 폴더 크기 합계가 아니라 **정리 전후 실제 여유 공간의 차이**를 표시합니다.
-6. 모든 정리 기록이 `~/Library/Logs/FreeMacStorage/cleanup.log`에 남습니다.
+3. 앱 캐시를 정리할 때 다음은 건너뜁니다.
+   - **실행 중인 앱의 캐시**
+   - **macOS 시스템(`com.apple.*`) 캐시**
+4. 관련 앱이 실행 중이면 그 항목을 정리하지 않습니다. 예를 들어 Chrome이 켜져 있으면 Chrome 복제본을 건너뜁니다.
+5. 정리하기 전에 확인 창에서 대상 항목을 보여줍니다.
+6. 결과에는 폴더 크기 합계가 아니라 **정리 전후 실제 여유 공간의 차이**를 표시합니다.
+7. 모든 정리 기록이 `~/Library/Logs/FreeMacStorage/cleanup.log`에 남습니다.
 
-## 빌드와 실행
+## 개발
 
-macOS 14 이상, Swift 6 (Xcode 또는 Command Line Tools)이 필요합니다.
+macOS 14 이상과 Xcode가 필요합니다. universal 빌드에 Xcode가 쓰입니다.
 
 ```sh
-swift test                 # 핵심 로직 테스트 (임시 폴더에서만 동작)
-swift run FreeMacStorage         # 개발 중 바로 실행
-./scripts/build-app.sh     # "build/Free Mac Storage.app" 생성
-open "build/Free Mac Storage.app"
+swift test                      # 핵심 로직 테스트 (임시 폴더에서만 동작)
+swift run FreeMacStorage        # 개발 중 바로 실행
+./scripts/build-app.sh          # "build/Free Mac Storage.app" 생성
+./scripts/install-local.sh      # 소스에서 빌드해 /Applications 에 설치
+./scripts/make-icon.sh          # Resources/AppIcon.icns 다시 그리기
+```
+
+### 릴리스
+
+```sh
+echo "0.2.1" > VERSION
+./scripts/package-release.sh    # build/FreeMacStorage.zip 과 .sha256 생성
+gh release create "v$(cat VERSION)" build/FreeMacStorage.zip build/FreeMacStorage.zip.sha256
 ```
 
 ## 구조
 
 ```
-Sources/FreeMacStorageCore/   규칙, 안전 검사, 크기 측정, 정리 (UI 없음, 테스트 대상)
+Sources/FreeMacStorageCore/   규칙, 안전 검사, 크기 측정, 메모리, 정리 (UI 없음, 테스트 대상)
 Sources/FreeMacStorage/       SwiftUI 앱
 Tests/FreeMacStorageCoreTests/
-scripts/build-app.sh    .app 번들 생성
+Resources/                    앱 아이콘
+scripts/                      빌드, 아이콘, 릴리스 스크립트
+install.sh                    curl 설치 스크립트
 ```
 
 ## 규칙 추가하기
 
-`DefaultRules.all(paths:)`에 `CleanupRule`을 추가하고, 테스트 `everyDefaultTargetPassesSafetyGuard`가 통과하는지 확인하세요.
+`DefaultRules.all(paths:)`에 `CleanupRule`을 추가한 뒤, 테스트 `everyDefaultTargetPassesSafetyGuard`가 통과하는지 확인하세요.

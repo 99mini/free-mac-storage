@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 앱을 빌드해서 /Applications 에 설치한다 (이전 버전은 덮어쓴다).
+# 소스에서 직접 빌드해서 /Applications 에 설치한다 (이전 버전은 덮어쓴다).
+# 일반 사용자 설치는 저장소 루트의 install.sh (curl 설치)를 쓴다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

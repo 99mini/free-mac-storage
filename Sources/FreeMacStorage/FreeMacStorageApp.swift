@@ -25,10 +25,13 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         VStack(spacing: 0) {
             VolumeHeader()
             Divider()
             TabView {
+                OverviewView()
+                    .tabItem { Label("요약", systemImage: "gauge.with.dots.needle.50percent") }
                 CleanupView()
                     .tabItem { Label("청소", systemImage: "sparkles") }
                 HomeUsageView()
@@ -37,6 +40,13 @@ struct ContentView: View {
             .padding(12)
         }
         .task { await model.scanRules() }
+        .sheet(isPresented: $model.isConfirmingCleanup) { ConfirmCleanupSheet() }
+        .sheet(isPresented: Binding(
+            get: { model.lastReport != nil },
+            set: { if !$0 { model.lastReport = nil } }
+        )) {
+            if let report = model.lastReport { ReportSheet(report: report) }
+        }
     }
 }
 

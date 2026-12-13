@@ -19,6 +19,14 @@ struct FolderUsage: Identifiable {
     var name: String { url.lastPathComponent }
 }
 
+struct AppMemoryUsage: Identifiable {
+    let pid: pid_t
+    let name: String
+    let icon: NSImage?
+    let footprint: Int64
+    var id: pid_t { pid }
+}
+
 struct PlanSummary: Identifiable {
     let rule: CleanupRule
     let itemCount: Int
@@ -37,10 +45,15 @@ final class AppModel {
     var volume: VolumeStatus?
     var sizes: [String: SizeState] = [:]
     var selection: Set<String> = []
-    var runningBundleIDs: Set<String> = []
+    /// 실행 중인 앱의 번들 ID와 이름
+    var runningApps: Set<String> = []
     var isScanningRules = false
     var isCleaning = false
+    var isConfirmingCleanup = false
     var lastReport: CleanupReport?
+
+    var memory: MemoryStatus?
+    var topApps: [AppMemoryUsage] = []
 
     var homeUsage: [FolderUsage] = []
     var isScanningHome = false
@@ -58,17 +71,35 @@ final class AppModel {
 
     func refreshStatus() {
         volume = VolumeStatus.read(for: paths.home)
-        runningBundleIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        var running = Set<String>()
+        for app in NSWorkspace.shared.runningApplications {
+            if let id = app.bundleIdentifier { running.insert(id) }
+            if let name = app.localizedName { running.insert(name) }
+        }
+        runningApps = running
     }
 
     func blockers(for rule: CleanupRule) -> [BlockingApp] {
-        cleaner.blockers(for: rule, runningBundleIDs: runningBundleIDs)
+        cleaner.blockers(for: rule, runningBundleIDs: runningApps)
+    }
+
+    func isSelectable(_ rule: CleanupRule) -> Bool {
+        blockers(for: rule).isEmpty && (sizes[rule.id]?.bytes ?? 0) > 0
     }
 
     var selectedRules: [CleanupRule] { rules.filter { selection.contains($0.id) } }
 
-    var selectedSize: Int64 {
-        selectedRules.reduce(0) { $0 + (sizes[$1.id]?.bytes ?? 0) }
+    var selectedSize: Int64 { total(of: selectedRules) }
+
+    var junkRules: [CleanupRule] { rules.filter { $0.category == .junk } }
+
+    /// 지금 정리할 수 있는 정크 파일 크기 (실행 중인 앱 때문에 막힌 항목 제외).
+    var cleanableJunkSize: Int64 { total(of: junkRules.filter(isSelectable)) }
+
+    var isScanningJunk: Bool { junkRules.contains { sizes[$0.id] == .scanning } }
+
+    private func total(of rules: [CleanupRule]) -> Int64 {
+        rules.reduce(0) { $0 + (sizes[$1.id]?.bytes ?? 0) }
     }
 
     func displayPath(_ url: URL) -> String {
@@ -83,28 +114,32 @@ final class AppModel {
         isScanningRules = true
         for rule in rules { sizes[rule.id] = .scanning }
 
+        let cleaner = cleaner
+        let running = runningApps
         await withTaskGroup(of: (String, Int64).self) { group in
             for rule in rules {
-                let id = rule.id
-                let targets = rule.targets
-                group.addTask {
-                    (id, targets.reduce(0) { $0 + DirectorySizer.allocatedSize(of: $1) })
-                }
+                group.addTask { (rule.id, cleaner.measure(rule, runningApps: running)) }
             }
             for await (id, size) in group {
                 sizes[id] = .size(size)
-                if size == 0 { selection.remove(id) }
             }
         }
+        selection = selection.filter { id in rules.first { $0.id == id }.map(isSelectable) ?? false }
         isScanningRules = false
     }
 
     // MARK: 정리
 
+    /// 정크 파일 카드의 "정리": 정리할 수 있는 정크 항목만 골라 확인 창을 띄운다.
+    func confirmJunkCleanup() {
+        selection = Set(junkRules.filter(isSelectable).map(\.id))
+        if !selection.isEmpty { isConfirmingCleanup = true }
+    }
+
     func planSummaries() -> [PlanSummary] {
         selectedRules.map { rule in
             do {
-                let items = try cleaner.plan(for: rule)
+                let items = try cleaner.plan(for: rule, runningApps: runningApps)
                 return PlanSummary(
                     rule: rule,
                     itemCount: items.count,
@@ -121,7 +156,7 @@ final class AppModel {
         refreshStatus()
         isCleaning = true
         let rules = selectedRules
-        let running = runningBundleIDs
+        let running = runningApps
         let cleaner = cleaner
         let report = await Task.detached(priority: .userInitiated) {
             cleaner.run(rules: rules, runningBundleIDs: running)
@@ -130,6 +165,36 @@ final class AppModel {
         selection.removeAll()
         lastReport = report
         await scanRules()
+    }
+
+    // MARK: 메모리
+
+    func refreshMemory() {
+        memory = MemoryStatus.read()
+        let apps = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && $0.processIdentifier != getpid()
+        }
+        topApps = apps.compactMap { app in
+            guard let footprint = MemoryStatus.footprint(of: app.processIdentifier) else { return nil }
+            return AppMemoryUsage(
+                pid: app.processIdentifier,
+                name: app.localizedName ?? app.bundleIdentifier ?? "\(app.processIdentifier)",
+                icon: app.icon,
+                footprint: footprint
+            )
+        }
+        .sorted { $0.footprint > $1.footprint }
+        .prefix(6)
+        .map { $0 }
+    }
+
+    /// 앱에 정상 종료를 요청한다. 저장하지 않은 문서가 있으면 앱이 직접 물어본다.
+    func quit(_ app: AppMemoryUsage) {
+        NSRunningApplication(processIdentifier: app.pid)?.terminate()
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            refreshMemory()
+        }
     }
 
     // MARK: 홈 폴더 점검
@@ -178,5 +243,12 @@ final class AppModel {
 extension Int64 {
     var formattedBytes: String {
         ByteCountFormatter.string(fromByteCount: self, countStyle: .file)
+    }
+
+    /// "13.2 GB" → ("13.2", "GB")
+    var formattedBytesParts: (value: String, unit: String) {
+        let text = formattedBytes
+        guard let space = text.lastIndex(of: " ") else { return (text, "") }
+        return (String(text[..<space]), String(text[text.index(after: space)...]))
     }
 }

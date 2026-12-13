@@ -3,13 +3,15 @@ import SwiftUI
 
 struct CleanupView: View {
     @Environment(AppModel.self) private var model
-    @State private var showConfirm = false
 
     var body: some View {
         VStack(spacing: 0) {
             List {
-                Section("안전: 다시 받을 수 있는 캐시와 임시파일 (바로 삭제)") {
-                    ForEach(model.rules.filter { $0.risk == .safe }) { RuleRow(rule: $0) }
+                Section("정크 파일 (바로 삭제)") {
+                    ForEach(rules(.junk, .safe)) { RuleRow(rule: $0) }
+                }
+                Section("개발 도구 캐시: 다시 받을 수 있음 (바로 삭제)") {
+                    ForEach(rules(.developer, .safe)) { RuleRow(rule: $0) }
                 }
                 Section("검토 필요: 쓰고 있는지 확인한 뒤 정리 (휴지통으로 이동)") {
                     ForEach(model.rules.filter { $0.risk == .review }) { RuleRow(rule: $0) }
@@ -27,19 +29,16 @@ struct CleanupView: View {
                 Spacer()
                 Button("다시 점검") { Task { await model.scanRules() } }
                     .disabled(model.isScanningRules || model.isCleaning)
-                Button("정리…") { showConfirm = true }
+                Button("정리…") { model.isConfirmingCleanup = true }
                     .buttonStyle(.borderedProminent)
                     .disabled(model.selection.isEmpty || model.isCleaning || model.isScanningRules)
             }
             .padding(10)
         }
-        .sheet(isPresented: $showConfirm) { ConfirmCleanupSheet() }
-        .sheet(isPresented: Binding(
-            get: { model.lastReport != nil },
-            set: { if !$0 { model.lastReport = nil } }
-        )) {
-            if let report = model.lastReport { ReportSheet(report: report) }
-        }
+    }
+
+    private func rules(_ category: RuleCategory, _ risk: RiskLevel) -> [CleanupRule] {
+        model.rules.filter { $0.category == category && $0.risk == risk }
     }
 }
 
@@ -50,7 +49,6 @@ struct RuleRow: View {
     var body: some View {
         let blockers = model.blockers(for: rule)
         let state = model.sizes[rule.id] ?? .unknown
-        let selectable = blockers.isEmpty && (state.bytes ?? 0) > 0
 
         HStack(alignment: .top, spacing: 10) {
             Toggle("", isOn: Binding(
@@ -61,7 +59,7 @@ struct RuleRow: View {
             ))
             .toggleStyle(.checkbox)
             .labelsHidden()
-            .disabled(!selectable)
+            .disabled(!model.isSelectable(rule))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(rule.title).font(.headline)

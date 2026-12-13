@@ -21,13 +21,58 @@ public enum TargetScope: String, Sendable {
     case contents
 }
 
+public enum RuleCategory: String, Sendable, CaseIterable {
+    /// 앱 캐시, 로그, 임시 복제본처럼 누구에게나 생기는 정크 파일.
+    case junk
+    /// 개발 도구가 남기는 캐시와 데이터.
+    case developer
+}
+
+/// `contents` 범위에서 폴더 안의 어떤 항목을 정리할지 고르는 조건.
+public struct ChildFilter: Sendable, Hashable {
+    /// 이름이 정확히 같으면 건너뛴다 (대소문자 무시).
+    public var excludedNames: Set<String>
+    /// 이 접두어로 시작하면 건너뛴다 (대소문자 무시).
+    public var excludedPrefixes: [String]
+    /// 항목 이름이 실행 중인 앱의 번들 ID나 이름과 같으면 건너뛴다.
+    public var skipRunningApps: Bool
+    /// 번들 ID가 아닌 폴더 이름 → 그 폴더를 쓰는 앱의 번들 ID (예: "Google" → Chrome).
+    public var appAliases: [String: String]
+
+    public init(
+        excludedNames: Set<String> = [],
+        excludedPrefixes: [String] = [],
+        skipRunningApps: Bool = false,
+        appAliases: [String: String] = [:]
+    ) {
+        self.excludedNames = Set(excludedNames.map { $0.lowercased() })
+        self.excludedPrefixes = excludedPrefixes.map { $0.lowercased() }
+        self.skipRunningApps = skipRunningApps
+        self.appAliases = Dictionary(uniqueKeysWithValues: appAliases.map { ($0.key.lowercased(), $0.value) })
+    }
+
+    /// - Parameter running: 실행 중인 앱의 번들 ID와 이름 (소문자).
+    public func includes(_ name: String, running: Set<String>) -> Bool {
+        let lower = name.lowercased()
+        if excludedNames.contains(lower) { return false }
+        if excludedPrefixes.contains(where: { lower.hasPrefix($0) }) { return false }
+        if skipRunningApps {
+            if running.contains(lower) { return false }
+            if let alias = appAliases[lower], running.contains(alias.lowercased()) { return false }
+        }
+        return true
+    }
+}
+
 public struct CleanupTarget: Sendable, Hashable {
     public let url: URL
     public let scope: TargetScope
+    public let filter: ChildFilter?
 
-    public init(_ url: URL, scope: TargetScope = .wholeItem) {
+    public init(_ url: URL, scope: TargetScope = .wholeItem, filter: ChildFilter? = nil) {
         self.url = url.standardizedFileURL
         self.scope = scope
+        self.filter = filter
     }
 }
 
@@ -46,6 +91,7 @@ public struct CleanupRule: Identifiable, Sendable {
     public let id: String
     public let title: String
     public let summary: String
+    public let category: RuleCategory
     public let risk: RiskLevel
     public let method: CleanupMethod
     public let targets: [CleanupTarget]
@@ -57,6 +103,7 @@ public struct CleanupRule: Identifiable, Sendable {
         id: String,
         title: String,
         summary: String,
+        category: RuleCategory = .developer,
         risk: RiskLevel,
         method: CleanupMethod,
         targets: [CleanupTarget],
@@ -66,6 +113,7 @@ public struct CleanupRule: Identifiable, Sendable {
         self.id = id
         self.title = title
         self.summary = summary
+        self.category = category
         self.risk = risk
         self.method = method
         self.targets = targets

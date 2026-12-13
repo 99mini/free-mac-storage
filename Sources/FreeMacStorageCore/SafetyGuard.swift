@@ -22,14 +22,18 @@ public enum SafetyError: Error, Equatable, LocalizedError {
 public struct SafetyGuard: Sendable {
     private let allowedRoots: [String]
     private let protectedPaths: Set<String>
+    private let clearableContainers: Set<String>
 
     static let protectedHomeRelative = [
         "", "Library", "Library/Application Support", "Library/Caches", "Library/Containers",
         "Library/Group Containers", "Library/Developer", "Library/Preferences", "Library/Keychains",
         "Library/Mail", "Library/Messages", "Library/Mobile Documents", "Library/Photos",
         "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music", "Public",
-        "Applications", ".ssh", ".gnupg", ".config", ".local", ".Trash",
+        "Applications", ".ssh", ".gnupg", ".config", ".local", ".Trash", "Library/Logs",
     ]
+
+    /// 폴더 자체는 보호하지만 안의 항목은 정리할 수 있는 폴더.
+    static let clearableHomeRelative = ["Library/Caches", "Library/Logs"]
 
     static let protectedSystem = [
         "/", "/System", "/Applications", "/Library", "/Users", "/Volumes",
@@ -45,6 +49,7 @@ public struct SafetyGuard: Sendable {
             Self.resolve(rel.isEmpty ? paths.home : paths.home.appendingPathComponent(rel))
         }
         protectedPaths = Set(home + Self.protectedSystem.map { Self.resolve(URL(fileURLWithPath: $0)) })
+        clearableContainers = Set(Self.clearableHomeRelative.map { Self.resolve(paths.home.appendingPathComponent($0)) })
     }
 
     /// 지울(또는 휴지통으로 옮길) 항목을 검사한다.
@@ -61,7 +66,9 @@ public struct SafetyGuard: Sendable {
     public func validateContainer(_ url: URL) throws {
         if Self.isSymbolicLink(url) { throw SafetyError.symbolicLinkContainer(url.path) }
         let resolved = Self.resolve(url)
-        guard !protectedPaths.contains(resolved) else { throw SafetyError.protectedPath(url.path) }
+        guard !protectedPaths.contains(resolved) || clearableContainers.contains(resolved) else {
+            throw SafetyError.protectedPath(url.path)
+        }
         guard allowedRoots.contains(where: { resolved == $0 || resolved.hasPrefix($0 + "/") }) else {
             throw SafetyError.outsideAllowedRoots(url.path)
         }

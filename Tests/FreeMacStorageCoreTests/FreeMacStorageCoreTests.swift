@@ -182,3 +182,76 @@ final class Sandbox {
         #expect(size < 1_000_000)
     }
 }
+
+@Suite struct JunkRuleTests {
+    @Test func filterSkipsExcludedPrefixesNamesAndRunningApps() {
+        let filter = ChildFilter(
+            excludedNames: ["Homebrew"],
+            excludedPrefixes: ["com.apple."],
+            skipRunningApps: true,
+            appAliases: ["Google": "com.google.Chrome"]
+        )
+        let running: Set<String> = ["com.tinyspeck.slackmacgap", "com.google.chrome"]
+        #expect(filter.includes("com.spotify.client", running: running))
+        #expect(!filter.includes("com.apple.Safari", running: running))
+        #expect(!filter.includes("homebrew", running: running))
+        #expect(!filter.includes("com.tinyspeck.slackmacgap", running: running))
+        #expect(!filter.includes("Google", running: running))
+        #expect(filter.includes("Google", running: []))
+    }
+
+    @Test func cachesAndLogsCanBeEmptiedButNotRemoved() throws {
+        let box = try Sandbox()
+        let guard_ = SafetyGuard(paths: box.paths)
+        for rel in ["Library/Caches", "Library/Logs"] {
+            let dir = box.home.appendingPathComponent(rel)
+            try guard_.validateContainer(dir)
+            #expect(throws: SafetyError.self) { try guard_.validateRemovable(dir) }
+        }
+        #expect(throws: SafetyError.self) {
+            try guard_.validateContainer(box.home.appendingPathComponent("Documents"))
+        }
+    }
+
+    @Test func userCachesRuleSkipsAppleAndRunningAppCaches() throws {
+        let box = try Sandbox()
+        let caches = box.home.appendingPathComponent("Library/Caches")
+        try box.file(caches.appendingPathComponent("com.spotify.client/data"), bytes: 50_000)
+        let apple = try box.file(caches.appendingPathComponent("com.apple.Safari/data"))
+        let slack = try box.file(caches.appendingPathComponent("com.tinyspeck.slackmacgap/data"))
+        let brew = try box.file(caches.appendingPathComponent("Homebrew/downloads/x"))
+
+        let rule = try #require(DefaultRules.all(paths: box.paths).first { $0.id == "user-caches" })
+        let cleaner = Cleaner(paths: box.paths)
+        let running: Set<String> = ["com.tinyspeck.slackmacgap"]
+
+        let planned = try cleaner.plan(for: rule, runningApps: running)
+        #expect(planned.map(\.lastPathComponent) == ["com.spotify.client"])
+        #expect(cleaner.measure(rule, runningApps: running) >= 50_000)
+
+        let report = cleaner.run(rules: [rule], runningBundleIDs: running)
+        #expect(report.deletedCount == 1)
+        #expect(box.exists(caches))
+        #expect(box.exists(apple) && box.exists(slack) && box.exists(brew))
+    }
+
+    @Test func junkRulesAreSafeDeletes() {
+        let rules = DefaultRules.all(paths: SystemPaths.current).filter { $0.category == .junk }
+        #expect(Set(rules.map(\.id)) == ["user-caches", "user-logs", "chrome-code-sign-clone"])
+        #expect(rules.allSatisfy { $0.risk == .safe && $0.method == .delete })
+    }
+}
+
+@Suite struct MemoryTests {
+    @Test func readsPlausibleSystemMemory() throws {
+        let memory = try #require(MemoryStatus.read())
+        #expect(memory.total == Int64(ProcessInfo.processInfo.physicalMemory))
+        #expect(memory.used > 0)
+        #expect(memory.used <= memory.total)
+    }
+
+    @Test func readsOwnProcessFootprint() throws {
+        let footprint = try #require(MemoryStatus.footprint(of: getpid()))
+        #expect(footprint > 0)
+    }
+}

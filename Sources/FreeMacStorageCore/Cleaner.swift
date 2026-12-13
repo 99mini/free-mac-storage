@@ -42,8 +42,10 @@ public struct Cleaner: Sendable {
     }
 
     /// 규칙을 실행하면 실제로 정리될 항목 목록. 아무것도 지우지 않는다.
-    public func plan(for rule: CleanupRule) throws -> [URL] {
+    /// - Parameter runningApps: 실행 중인 앱의 번들 ID와 이름. 필터가 실행 중인 앱의 캐시를 건너뛸 때 쓴다.
+    public func plan(for rule: CleanupRule, runningApps: Set<String> = []) throws -> [URL] {
         let fm = FileManager.default
+        let running = Set(runningApps.map { $0.lowercased() })
         var items: [URL] = []
         for target in rule.targets {
             guard Self.itemExists(target.url) else { continue }
@@ -54,7 +56,10 @@ public struct Cleaner: Sendable {
             case .contents:
                 try safety.validateContainer(target.url)
                 let children = try fm.contentsOfDirectory(at: target.url, includingPropertiesForKeys: nil, options: [])
-                for child in children {
+                for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                    if let filter = target.filter, !filter.includes(child.lastPathComponent, running: running) {
+                        continue
+                    }
                     try safety.validateRemovable(child)
                     items.append(child)
                 }
@@ -63,6 +68,18 @@ public struct Cleaner: Sendable {
         return items
     }
 
+    /// 규칙을 실행하면 정리될 항목들의 크기 합. 경로가 안전 검사를 통과하지 못하면 0.
+    public func measure(_ rule: CleanupRule, runningApps: Set<String> = []) -> Int64 {
+        guard let items = try? plan(for: rule, runningApps: runningApps) else { return 0 }
+        var total: Int64 = 0
+        for item in items {
+            if Task.isCancelled { break }
+            total += DirectorySizer.allocatedSize(of: item)
+        }
+        return total
+    }
+
+    /// - Parameter runningBundleIDs: 실행 중인 앱의 번들 ID (이름을 함께 넣어도 된다).
     public func run(rules: [CleanupRule], runningBundleIDs: Set<String>) -> CleanupReport {
         let fm = FileManager.default
         var report = CleanupReport()
@@ -80,7 +97,7 @@ public struct Cleaner: Sendable {
 
             let items: [URL]
             do {
-                items = try plan(for: rule)
+                items = try plan(for: rule, runningApps: runningBundleIDs)
             } catch {
                 report.skipped.append(SkippedRule(title: rule.title, reason: error.localizedDescription))
                 logger?.log("건너뜀 \(rule.id): \(error.localizedDescription)")

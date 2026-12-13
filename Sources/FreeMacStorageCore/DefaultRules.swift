@@ -11,11 +11,57 @@ public enum DefaultRules {
     public static func all(paths: SystemPaths) -> [CleanupRule] {
         var rules: [CleanupRule] = []
 
+        // MARK: 정크 파일
+
+        rules.append(CleanupRule(
+            id: "user-caches",
+            title: "앱 캐시",
+            summary: "앱들이 임시로 저장해 둔 캐시입니다. 지우면 앱이 필요할 때 다시 만듭니다.",
+            category: .junk,
+            risk: .safe,
+            method: .delete,
+            targets: [CleanupTarget(
+                paths.homePath("Library/Caches"),
+                scope: .contents,
+                filter: ChildFilter(
+                    // 다른 규칙이 따로 다루는 캐시와 이 앱 자신의 캐시
+                    excludedNames: ["Homebrew", "Yarn", "dev.freemacstorage.FreeMacStorage"],
+                    // macOS 시스템 구성요소의 캐시는 건드리지 않는다.
+                    excludedPrefixes: ["com.apple."],
+                    skipRunningApps: true,
+                    appAliases: [
+                        "Google": "com.google.Chrome",
+                        "Firefox": "org.mozilla.firefox",
+                        "Mozilla": "org.mozilla.firefox",
+                        "JetBrains": "com.jetbrains.intellij",
+                        "Microsoft Edge": "com.microsoft.edgemac",
+                        "BraveSoftware": "com.brave.Browser",
+                    ]
+                )
+            )],
+            note: "실행 중인 앱의 캐시와 macOS 시스템(com.apple.*) 캐시는 건너뜁니다."
+        ))
+
+        rules.append(CleanupRule(
+            id: "user-logs",
+            title: "앱 로그",
+            summary: "앱들이 남긴 기록 파일과 진단 보고서입니다.",
+            category: .junk,
+            risk: .safe,
+            method: .delete,
+            targets: [CleanupTarget(
+                paths.homePath("Library/Logs"),
+                scope: .contents,
+                filter: ChildFilter(excludedNames: ["FreeMacStorage"])
+            )]
+        ))
+
         if let clones = paths.chromeCodeSignClones {
             rules.append(CleanupRule(
                 id: "chrome-code-sign-clone",
                 title: "Chrome 코드 서명 복제본",
                 summary: "Chrome이 실행할 때마다 남기는 임시 복제본입니다. 정상적으로는 자동으로 지워져야 합니다.",
+                category: .junk,
                 risk: .safe,
                 method: .delete,
                 targets: [CleanupTarget(clones, scope: .contents)],
@@ -23,6 +69,8 @@ public enum DefaultRules {
                 note: "APFS 복제본이라 표시 용량이 실제보다 훨씬 크게 나옵니다. 정리 후 실제로 확보된 양을 따로 보여드립니다."
             ))
         }
+
+        // MARK: 개발 도구
 
         rules += [
             CleanupRule(
