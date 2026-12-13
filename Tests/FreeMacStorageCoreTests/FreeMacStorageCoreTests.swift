@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import DiskTidyCore
+@testable import FreeMacStorageCore
 
 /// 테스트마다 임시 폴더를 가짜 홈으로 쓴다. 실제 홈 폴더는 건드리지 않는다.
 final class Sandbox {
@@ -11,7 +11,7 @@ final class Sandbox {
 
     init() throws {
         root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("DiskTidyTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("FreeMacStorageTests-\(UUID().uuidString)", isDirectory: true)
         home = root.appendingPathComponent("home", isDirectory: true)
         outside = root.appendingPathComponent("outside", isDirectory: true)
         // darwinUserTemp: <root>/vf/T  → 복제본 폴더: <root>/vf/X/com.google.Chrome.code_sign_clone

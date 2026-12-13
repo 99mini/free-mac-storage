@@ -121,7 +121,7 @@ public struct Cleaner: Sendable {
     }
 }
 
-/// ~/Library/Logs/DiskTidy/cleanup.log 에 정리 기록을 남긴다.
+/// ~/Library/Logs/FreeMacStorage/cleanup.log 에 정리 기록을 남긴다.
 public struct CleanupLogger: Sendable {
     public let fileURL: URL
 
@@ -130,7 +130,7 @@ public struct CleanupLogger: Sendable {
     }
 
     public static func standard(home: URL) -> CleanupLogger {
-        CleanupLogger(fileURL: home.appendingPathComponent("Library/Logs/DiskTidy/cleanup.log"))
+        CleanupLogger(fileURL: home.appendingPathComponent("Library/Logs/FreeMacStorage/cleanup.log"))
     }
 
     public func log(_ message: String) {

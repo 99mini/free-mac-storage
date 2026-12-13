@@ -1,5 +1,5 @@
 import AppKit
-import DiskTidyCore
+import FreeMacStorageCore
 import Observation
 
 enum SizeState: Equatable {

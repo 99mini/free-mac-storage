@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-struct DiskTidyApp: App {
+struct FreeMacStorageApp: App {
     @State private var model = AppModel()
 
     init() {
@@ -11,7 +11,7 @@ struct DiskTidyApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("DiskTidy") {
+        WindowGroup("Free Mac Storage") {
             ContentView()
                 .environment(model)
                 .frame(minWidth: 760, minHeight: 560)

@@ -2,15 +2,15 @@
 import PackageDescription
 
 let package = Package(
-    name: "DiskTidy",
+    name: "FreeMacStorage",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "DiskTidy", targets: ["DiskTidy"]),
-        .library(name: "DiskTidyCore", targets: ["DiskTidyCore"]),
+        .executable(name: "FreeMacStorage", targets: ["FreeMacStorage"]),
+        .library(name: "FreeMacStorageCore", targets: ["FreeMacStorageCore"]),
     ],
     targets: [
-        .target(name: "DiskTidyCore"),
-        .executableTarget(name: "DiskTidy", dependencies: ["DiskTidyCore"]),
-        .testTarget(name: "DiskTidyCoreTests", dependencies: ["DiskTidyCore"]),
+        .target(name: "FreeMacStorageCore"),
+        .executableTarget(name: "FreeMacStorage", dependencies: ["FreeMacStorageCore"]),
+        .testTarget(name: "FreeMacStorageCoreTests", dependencies: ["FreeMacStorageCore"]),
     ]
 )

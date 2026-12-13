@@ -1,4 +1,4 @@
-import DiskTidyCore
+import FreeMacStorageCore
 import SwiftUI
 
 struct CleanupView: View {
