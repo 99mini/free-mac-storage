@@ -5,7 +5,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(MenuBarSettings.itemsKey) private var itemsRaw = MenuBarSettings.defaultItems
     @AppStorage(MenuBarSettings.showIconKey) private var showIcon = true
-    @AppStorage(MenuBarSettings.showLabelsKey) private var showLabels = true
+    @AppStorage(MenuBarSettings.showLabelsKey) private var showLabels = MenuBarSettings.defaultShowLabels
     @AppStorage(MenuBarSettings.intervalKey) private var interval = MenuBarSettings.defaultInterval
 
     var body: some View {
@@ -25,11 +25,11 @@ struct SettingsView: View {
             }
 
             Section("모양") {
-                Toggle("디스크 아이콘 표시", isOn: $showIcon)
+                Toggle("항목별 아이콘 표시", isOn: $showIcon)
                 Toggle("항목 이름 표시 (예: CPU 21%)", isOn: $showLabels)
                 LabeledContent("미리 보기") {
                     MenuBarPreview(
-                        text: model.menuBarText(items: items, showLabels: showLabels),
+                        segments: model.menuBarSegments(items: items, showLabels: showLabels),
                         showIcon: showIcon
                     )
                 }
@@ -71,16 +71,17 @@ struct SettingsView: View {
 
 /// 메뉴 막대처럼 보이는 미리 보기
 private struct MenuBarPreview: View {
-    let text: String
+    let segments: [MenuBarSegment]
     let showIcon: Bool
 
     var body: some View {
-        HStack(spacing: 4) {
-            if showIcon || text.isEmpty { Image(systemName: "internaldrive") }
-            if !text.isEmpty { Text(text).monospacedDigit() }
+        Group {
+            if segments.isEmpty {
+                Image(systemName: "internaldrive")
+            } else {
+                MenuBarSegmentsView(segments: segments, showIcons: showIcon)
+            }
         }
-        .font(.system(size: 13))
-        .lineLimit(1)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))

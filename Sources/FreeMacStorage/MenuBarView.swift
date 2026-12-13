@@ -2,25 +2,62 @@ import AppKit
 import FreeMacStorageCore
 import SwiftUI
 
-/// 메뉴 막대에 보이는 표시. 설정에서 고른 항목을 한 줄 글자로 이어 붙인다.
-/// (메뉴 막대 항목은 이미지 하나와 글자 하나만 안정적으로 그려지므로 Text 하나로 만든다.)
+/// 메뉴 막대에 보이는 표시. 설정에서 고른 항목을 이어 붙인다.
+///
+/// 메뉴 막대 항목은 이미지 하나와 글자 하나까지만 안정적으로 그려진다.
+/// - 아이콘을 표시하면: "아이콘+값" 묶음 전체를 템플릿 이미지 하나로 그린다 (밝은/어두운 메뉴 막대에 자동으로 맞춰짐).
+/// - 아이콘을 숨기면: "·"로 이은 글자 하나로 표시한다.
 struct MenuBarLabel: View {
     let model: AppModel
     @AppStorage(MenuBarSettings.itemsKey) private var itemsRaw = MenuBarSettings.defaultItems
     @AppStorage(MenuBarSettings.showIconKey) private var showIcon = true
-    @AppStorage(MenuBarSettings.showLabelsKey) private var showLabels = true
+    @AppStorage(MenuBarSettings.showLabelsKey) private var showLabels = MenuBarSettings.defaultShowLabels
 
     var body: some View {
-        let text = model.menuBarText(items: MenuBarSettings.items(from: itemsRaw), showLabels: showLabels)
-        // 아무것도 표시하지 않으면 메뉴 막대에서 사라지므로 그때는 아이콘을 보여준다.
-        if showIcon || text.isEmpty {
-            HStack(spacing: 3) {
-                Image(systemName: "internaldrive")
-                if !text.isEmpty { Text(text).monospacedDigit() }
-            }
+        let segments = model.menuBarSegments(items: MenuBarSettings.items(from: itemsRaw), showLabels: showLabels)
+        if segments.isEmpty {
+            // 아무것도 표시하지 않으면 메뉴 막대에서 사라지므로 아이콘만 둔다.
+            Image(systemName: "internaldrive")
+        } else if showIcon {
+            Image(nsImage: Self.render(segments))
         } else {
-            Text(text).monospacedDigit()
+            Text(segments.map(\.text).joined(separator: " · ")).monospacedDigit()
         }
+    }
+
+    @MainActor
+    static func render(_ segments: [MenuBarSegment]) -> NSImage {
+        let renderer = ImageRenderer(content: MenuBarSegmentsView(segments: segments, showIcons: true)
+            .foregroundStyle(.black))
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard let image = renderer.nsImage else {
+            return NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "Free Mac Storage") ?? NSImage()
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = segments.map(\.text).joined(separator: ", ")
+        return image
+    }
+}
+
+/// 항목별 "아이콘 값"을 나란히 놓은 모양. 메뉴 막대 이미지와 설정 미리 보기가 함께 쓴다.
+struct MenuBarSegmentsView: View {
+    let segments: [MenuBarSegment]
+    let showIcons: Bool
+
+    var body: some View {
+        HStack(spacing: showIcons ? 8 : 0) {
+            ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
+                if !showIcons && index > 0 { Text(" · ") }
+                HStack(spacing: 3) {
+                    if showIcons { Image(systemName: segment.symbol) }
+                    Text(segment.text)
+                }
+            }
+        }
+        .font(.system(size: 13))
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

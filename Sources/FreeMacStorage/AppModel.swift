@@ -103,14 +103,22 @@ final class AppModel {
         if items.contains(.network) { network = networkSampler.sample() }
     }
 
-    /// 메뉴 막대에 보일 글자 (예: "CPU 21% · 메모리 66% · 남은 58 GB")
-    func menuBarText(items: [MenuBarItem], showLabels: Bool) -> String {
-        items.compactMap { item -> String? in
+    /// 메뉴 막대에 보일 항목별 아이콘과 글자
+    func menuBarSegments(items: [MenuBarItem], showLabels: Bool) -> [MenuBarSegment] {
+        items.compactMap { item in
             guard let value = menuBarValue(item) else { return nil }
             let label = showLabels ? item.shortLabel : ""
-            return label.isEmpty ? value : "\(label) \(value)"
+            return MenuBarSegment(
+                id: item,
+                symbol: item == .battery ? BatteryCard.symbol(for: battery) : item.symbol,
+                text: label.isEmpty ? value : "\(label) \(value)"
+            )
         }
-        .joined(separator: " · ")
+    }
+
+    /// 아이콘 없이 표시할 때의 글자 (예: "58 GB · CPU 21% · 메모리 66%")
+    func menuBarText(items: [MenuBarItem], showLabels: Bool) -> String {
+        menuBarSegments(items: items, showLabels: showLabels).map(\.text).joined(separator: " · ")
     }
 
     private func menuBarValue(_ item: MenuBarItem) -> String? {

@@ -38,6 +38,18 @@ enum MenuBarItem: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 메뉴 막대에서 값 앞에 붙는 아이콘 (배터리는 잔량에 따라 따로 고른다)
+    var symbol: String {
+        switch self {
+        case .freeSpace, .diskUsage: "internaldrive"
+        case .cpu: "cpu"
+        case .memory: "memorychip"
+        case .battery: "battery.100percent"
+        case .network: "network"
+        case .junk: "trash"
+        }
+    }
+
     /// 몇 초마다 바뀌는 값이라 자주 새로 읽어야 하는지
     var isLive: Bool {
         switch self {
@@ -45,6 +57,13 @@ enum MenuBarItem: String, CaseIterable, Identifiable {
         case .freeSpace, .diskUsage, .junk: false
         }
     }
+}
+
+/// 메뉴 막대에 표시되는 항목 하나 (아이콘 + 글자)
+struct MenuBarSegment: Identifiable, Equatable {
+    let id: MenuBarItem
+    let symbol: String
+    let text: String
 }
 
 /// 메뉴 막대 설정 (UserDefaults에 저장)
@@ -56,6 +75,8 @@ enum MenuBarSettings {
 
     static let defaultItems = MenuBarItem.freeSpace.rawValue
     static let defaultInterval = 3.0
+    /// 항목마다 아이콘이 붙으므로 이름(예: "CPU")은 기본으로 숨긴다.
+    static let defaultShowLabels = false
     /// 자주 바뀌는 항목이 없을 때의 갱신 주기
     static let slowInterval = 30.0
 
