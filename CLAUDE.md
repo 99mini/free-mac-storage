@@ -34,7 +34,7 @@ Visual checks without screen-recording permission (debug builds only, code in `D
 FMS_SNAPSHOT=/tmp/o.png swift run FreeMacStorage                       # overview tab
 FMS_SNAPSHOT=/tmp/o.png FMS_SNAPSHOT_VIEW=menubar swift run FreeMacStorage
 # FMS_SNAPSHOT_VIEW: overview | menubar | menubarlabel | home | largefiles | settings ; FMS_SNAPSHOT_DARK=1 for dark mode
-# largefiles scans FMS_SNAPSHOT_ROOT (default ~/Downloads) and prints "found:" lines
+# largefiles scans FMS_SNAPSHOT_ROOT (default ~/Downloads) and prints "found:" lines; FMS_SNAPSHOT_MODE=old shows the old-files view
 ```
 
 `ImageRenderer` cannot draw AppKit-backed controls (`ProgressView` bars, `Picker`, `List` render as yellow placeholders; grouped `Form` renders blank). For those screens, verify with printed values instead. This is why the app uses the custom `MeterBar` instead of `ProgressView` for bars.
@@ -75,6 +75,8 @@ Tests use a `Sandbox` (temp dir as fake home plus a fake `darwinUserTemp`) via `
 
 Other removal paths:
 - **User-picked items** (big files, uninstalled apps) go through `Cleaner.trash(_:)` and `Cleaner.uninstall(app:leftovers:)`. Each item is validated right before it is moved to the Trash. The `move:` parameter lets tests avoid touching the real Trash.
+- **External volumes**: `Cleaner.trash` uses `SafetyGuard.validateUserPicked`. It accepts home items (same rules as `validateRemovable`) or regular files strictly inside `SystemPaths.volumesRoot/<volume>/`. Volume system folders and Time Machine paths are rejected (`protectedVolumeNames`). Cleanup rules never get external access. Freed bytes are measured on the files' own volume. Tests inject `volumesRoot`.
+- **`LargeFileFinder`** does one scan for the 파일 점검 tab. Its reasons are `large`, `old` and `oldInstaller`. "Old" uses the later of the modification date and Spotlight `kMDItemLastUsedDate`; the `lastUsed` closure is injectable for tests and is only queried when the modification date is already old. By default it skips code projects (folders containing `.git`, and `node_modules`).
 - **App bundles** are validated with `validateApplicationBundle`: only a `.app` directly inside `SystemPaths.applicationRoots`.
 - **Rules with `requiresFullDiskAccess`** (the `trash` rule, `~/.Trash`) need that permission to read the folder. The UI checks access via `FullDiskAccess.isGranted` and offers a Finder AppleScript fallback.
 - **`ToolCleanup`** (Docker, simulators) runs fixed binaries via `CommandRunner`, which uses no shell and supplies an explicit PATH. Simulator commands call the `simctl` inside Xcode directly, because `xcrun` pops an install dialog when Xcode is missing.

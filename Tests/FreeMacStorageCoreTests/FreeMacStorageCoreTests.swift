@@ -309,6 +309,111 @@ final class Sandbox {
         #expect(found.map { $0.url.deletingLastPathComponent().lastPathComponent } == ["Documents"])
     }
 
+    @Test func findsOldFilesOfAnyKindUsingLastUsedDate() throws {
+        let box = try Sandbox()
+        let docs = box.home.appendingPathComponent("Documents")
+        let now = Date()
+        let day: TimeInterval = 24 * 3600
+        func make(_ name: String, bytes: Int, modifiedDaysAgo: Double) throws -> URL {
+            let url = try box.file(docs.appendingPathComponent(name), bytes: bytes)
+            try FileManager.default.setAttributes(
+                [.modificationDate: now.addingTimeInterval(-modifiedDaysAgo * day)], ofItemAtPath: url.path)
+            return url
+        }
+        try make("report.pdf", bytes: 20_000, modifiedDaysAgo: 400)      // 오래됨
+        try make("trip.mov", bytes: 20_000, modifiedDaysAgo: 400)        // 수정은 오래됐지만 최근에 열어 봄
+        try make("photo.jpg", bytes: 20_000, modifiedDaysAgo: 10)        // 최근 수정
+        try make("tiny.txt", bytes: 100, modifiedDaysAgo: 400)           // 기준보다 작음
+        let opened = docs.appendingPathComponent("trip.mov").lastPathComponent
+
+        var lookups: [String] = []
+        let found = LargeFileFinder.scan(
+            root: docs, home: box.home,
+            criteria: LargeFileCriteria(
+                minimumSize: nil,
+                oldFiles: OldFileCriteria(minimumAge: 180 * day, minimumSize: 10_000)),
+            now: now,
+            lastUsed: { url in
+                lookups.append(url.lastPathComponent)
+                return url.lastPathComponent == opened ? now.addingTimeInterval(-5 * day) : nil
+            }
+        )
+
+        #expect(found.map(\.url.lastPathComponent) == ["report.pdf"])
+        #expect(found.first?.reasons == [.old])
+        #expect(found.first?.kind == .document)
+        // 최근 수정한 파일과 작은 파일은 Spotlight를 조회하지 않는다.
+        #expect(Set(lookups) == ["report.pdf", "trip.mov"])
+    }
+
+    @Test func skipsCodeProjectsUnlessAsked() throws {
+        let box = try Sandbox()
+        let dev = box.home.appendingPathComponent("dev")
+        try box.file(dev.appendingPathComponent("app/.git/HEAD"), bytes: 10)
+        try box.file(dev.appendingPathComponent("app/build/lib.a"), bytes: 2_000_000)
+        try box.file(dev.appendingPathComponent("web/node_modules/pkg/big.node"), bytes: 2_000_000)
+        try box.file(dev.appendingPathComponent("video.mov"), bytes: 2_000_000)
+
+        let skipped = LargeFileFinder.scan(root: dev, home: box.home, criteria: LargeFileCriteria(minimumSize: 1_000_000))
+        #expect(skipped.map(\.url.lastPathComponent) == ["video.mov"])
+
+        let all = LargeFileFinder.scan(
+            root: dev, home: box.home, criteria: LargeFileCriteria(minimumSize: 1_000_000, skipsCodeProjects: false))
+        #expect(Set(all.map(\.url.lastPathComponent)) == ["video.mov", "lib.a", "big.node"])
+    }
+
+    @Test func classifiesFileKinds() {
+        #expect(FileKind(pathExtension: "MOV") == .video)
+        #expect(FileKind(pathExtension: "mp4") == .video)
+        #expect(FileKind(pathExtension: "heic") == .image)
+        #expect(FileKind(pathExtension: "png") == .image)
+        #expect(FileKind(pathExtension: "mp3") == .audio)
+        #expect(FileKind(pathExtension: "zip") == .archive)
+        #expect(FileKind(pathExtension: "dmg") == .installer)
+        #expect(FileKind(pathExtension: "pdf") == .document)
+        #expect(FileKind(pathExtension: "docx") == .document)
+        #expect(FileKind(pathExtension: "hwp") == .document)
+        #expect(FileKind(pathExtension: "") == .other)
+    }
+
+    @Test func externalVolumeFilesAreAllowedOnlyAsPlainFiles() throws {
+        let box = try Sandbox()
+        let volumes = box.root.appendingPathComponent("Volumes")
+        let paths = SystemPaths(home: box.home, darwinUserTemp: nil, volumesRoot: volumes)
+        let guard_ = SafetyGuard(paths: paths)
+        let disk = volumes.appendingPathComponent("ssd")
+        let movie = try box.file(disk.appendingPathComponent("Movies/a.mov"))
+        let top = try box.file(disk.appendingPathComponent("b.zip"))
+        let system = try box.file(disk.appendingPathComponent("Library/c.bin"))
+        let backup = try box.file(disk.appendingPathComponent("Backups.backupdb/mac/d.bin"))
+
+        #expect(throws: Never.self) { try guard_.validateUserPicked(movie) }
+        #expect(throws: Never.self) { try guard_.validateUserPicked(top) }
+        #expect(throws: SafetyError.protectedPath(disk.path)) { try guard_.validateUserPicked(disk) }
+        #expect(throws: SafetyError.notAFile(disk.appendingPathComponent("Movies").path)) {
+            try guard_.validateUserPicked(disk.appendingPathComponent("Movies"))
+        }
+        #expect(throws: SafetyError.protectedPath(system.path)) { try guard_.validateUserPicked(system) }
+        #expect(throws: SafetyError.protectedPath(backup.path)) { try guard_.validateUserPicked(backup) }
+        // 외장 볼륨도 홈도 아닌 곳은 거부
+        let outside = try box.file(box.outside.appendingPathComponent("e.bin"))
+        #expect(throws: SafetyError.outsideAllowedRoots(outside.path)) { try guard_.validateUserPicked(outside) }
+        // 일반 정리 규칙의 검사는 외장 볼륨을 허용하지 않는다.
+        #expect(throws: SafetyError.self) { try guard_.validateRemovable(movie) }
+    }
+
+    @Test func trashOnExternalVolumeAddsEmptyTrashNote() throws {
+        let box = try Sandbox()
+        let volumes = box.root.appendingPathComponent("Volumes")
+        let paths = SystemPaths(home: box.home, darwinUserTemp: nil, volumesRoot: volumes)
+        let movie = try box.file(volumes.appendingPathComponent("ssd/a.mov"))
+        var moved: [URL] = []
+        let report = Cleaner(paths: paths).trash([movie]) { moved.append($0) }
+        #expect(moved == [movie])
+        #expect(report.trashedCount == 1)
+        #expect(report.notes.count == 1)
+    }
+
     @Test func trashValidatesEachItem() throws {
         let box = try Sandbox()
         let inside = try box.file(box.home.appendingPathComponent("Downloads/a.dmg"))

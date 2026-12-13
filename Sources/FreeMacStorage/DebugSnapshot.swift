@@ -27,9 +27,11 @@ enum DebugSnapshot {
                 }
                 model.largeFiles.scan()
                 while model.largeFiles.isScanning { try? await Task.sleep(for: .milliseconds(200)) }
-                model.largeFiles.selection = Set(model.largeFiles.results.prefix(2).map(\.id))
+                if ProcessInfo.processInfo.environment["FMS_SNAPSHOT_MODE"] == "old" { model.largeFiles.mode = .old }
+                model.largeFiles.selection = Set(model.largeFiles.visibleResults.prefix(2).map(\.id))
                 for file in model.largeFiles.results {
-                    print("found:", file.url.lastPathComponent, file.size.formattedBytes, file.reasons.map(\.rawValue).sorted())
+                    print("found:", file.url.lastPathComponent, file.size.formattedBytes, file.kind.rawValue,
+                          file.reasons.map(\.rawValue).sorted(), "lastActivity:", file.lastActivity.map { "\($0)" } ?? "-")
                 }
             }
 

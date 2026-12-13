@@ -8,9 +8,12 @@ public struct SystemPaths: Sendable {
     public let darwinUserTemp: URL?
     /// 앱 제거 기능이 앱을 찾고 지울 수 있는 폴더 (기본: /Applications, ~/Applications)
     public let applicationRoots: [URL]
+    /// 외장 볼륨이 마운트되는 폴더 (기본: /Volumes). 사용자가 고른 외장 디스크의 파일만 이 아래에서 정리할 수 있다.
+    public let volumesRoot: URL
 
-    public init(home: URL, darwinUserTemp: URL?, applicationRoots: [URL]? = nil) {
+    public init(home: URL, darwinUserTemp: URL?, applicationRoots: [URL]? = nil, volumesRoot: URL? = nil) {
         self.home = home.standardizedFileURL
+        self.volumesRoot = (volumesRoot ?? URL(fileURLWithPath: "/Volumes", isDirectory: true)).standardizedFileURL
         self.darwinUserTemp = darwinUserTemp?.standardizedFileURL
         self.applicationRoots = (applicationRoots ?? [
             URL(fileURLWithPath: "/Applications", isDirectory: true),

@@ -4,12 +4,14 @@ public enum SafetyError: Error, Equatable, LocalizedError {
     case outsideAllowedRoots(String)
     case protectedPath(String)
     case symbolicLinkContainer(String)
+    case notAFile(String)
 
     public var errorDescription: String? {
         switch self {
         case .outsideAllowedRoots(let path): "허용된 위치 밖의 경로라서 건너뜁니다: \(path)"
         case .protectedPath(let path): "보호된 경로라서 건너뜁니다: \(path)"
         case .symbolicLinkContainer(let path): "심볼릭 링크 폴더라서 안을 정리하지 않습니다: \(path)"
+        case .notAFile(let path): "외장 디스크에서는 파일만 옮길 수 있습니다: \(path)"
         }
     }
 }
@@ -24,6 +26,7 @@ public struct SafetyGuard: Sendable {
     private let protectedPaths: Set<String>
     private let clearableContainers: Set<String>
     private let applicationRoots: [String]
+    private let volumesRoot: String
 
     static let protectedHomeRelative = [
         "", "Library", "Library/Application Support", "Library/Caches", "Library/Containers",
@@ -52,6 +55,45 @@ public struct SafetyGuard: Sendable {
         protectedPaths = Set(home + Self.protectedSystem.map { Self.resolve(URL(fileURLWithPath: $0)) })
         clearableContainers = Set(Self.clearableHomeRelative.map { Self.resolve(paths.home.appendingPathComponent($0)) })
         applicationRoots = paths.applicationRoots.map(Self.resolve)
+        volumesRoot = Self.resolve(paths.volumesRoot)
+    }
+
+    /// 외장 볼륨의 시스템 폴더와 Time Machine 폴더. 이 아래는 어떤 깊이든 건드리지 않는다.
+    static let protectedVolumeNames: Set<String> = [
+        ".Trashes", ".Spotlight-V100", ".fseventsd", ".DocumentRevisions-V100", ".TemporaryItems",
+        "System", "Library", "Applications", "Users", "private", "usr", "bin", "sbin", "etc", "var",
+        "opt", "cores", "Backups.backupdb",
+    ]
+
+    /// 사용자가 직접 고른 파일(큰 파일, 오래된 파일)을 검사한다.
+    /// 홈 폴더 안이면 `validateRemovable`, 외장 볼륨 안이면 `validateExternalFile` 규칙을 따른다.
+    public func validateUserPicked(_ url: URL) throws {
+        do {
+            try validateRemovable(url)
+        } catch {
+            guard isOnExternalVolume(url) else { throw error }
+            try validateExternalFile(url)
+        }
+    }
+
+    public func isOnExternalVolume(_ url: URL) -> Bool {
+        Self.resolveParent(url).hasPrefix(volumesRoot + "/")
+    }
+
+    /// 외장 볼륨(/Volumes/<이름>/...) 안의 일반 파일만 허용한다.
+    /// - 볼륨 자체나 폴더는 거부한다.
+    /// - 볼륨의 시스템 폴더, Time Machine 백업 아래는 거부한다.
+    /// - 시동 디스크는 /Volumes 아래 링크가 `/`로 풀리므로 여기에 걸리지 않는다.
+    public func validateExternalFile(_ url: URL) throws {
+        let resolved = Self.resolveParent(url)
+        guard resolved.hasPrefix(volumesRoot + "/") else { throw SafetyError.outsideAllowedRoots(url.path) }
+        let components = resolved.dropFirst(volumesRoot.count + 1).split(separator: "/").map(String.init)
+        guard components.count >= 2 else { throw SafetyError.protectedPath(url.path) }
+        guard !components.dropFirst().contains(where: { Self.protectedVolumeNames.contains($0) }),
+              !components.contains(where: { $0.hasSuffix(".backupbundle") })
+        else { throw SafetyError.protectedPath(url.path) }
+        let type = (try? FileManager.default.attributesOfItem(atPath: url.path)[.type]) as? FileAttributeType
+        guard type == .typeRegular || type == .typeSymbolicLink else { throw SafetyError.notAFile(url.path) }
     }
 
     /// 앱 제거: 응용 프로그램 폴더 바로 아래의 `.app` 번들만 허용한다.

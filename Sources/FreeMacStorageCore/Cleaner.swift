@@ -149,8 +149,12 @@ public struct Cleaner: Sendable {
         move: (URL) throws -> Void = Cleaner.moveToTrash
     ) -> CleanupReport {
         let safety = safety
-        let items: [TrashItem] = urls.map { ($0, { try safety.validateRemovable($0) }) }
-        return trash(items, move: move)
+        let items: [TrashItem] = urls.map { ($0, { try safety.validateUserPicked($0) }) }
+        var report = trash(items, move: move, volume: urls.first)
+        if report.trashedCount > 0, urls.contains(where: safety.isOnExternalVolume) {
+            report.notes.append("외장 디스크에서 옮긴 파일은 그 디스크의 휴지통에 있습니다. Finder에서 휴지통을 비워야 외장 디스크 공간이 확보됩니다.")
+        }
+        return report
     }
 
     /// (옮길 항목, 옮기기 직전에 실행할 안전 검사)
@@ -173,12 +177,16 @@ public struct Cleaner: Sendable {
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
 
+    /// - Parameter volume: 확보 공간을 잴 볼륨 위의 경로 (기본: 홈 폴더)
     private func trash(
         _ items: [TrashItem],
-        move: (URL) throws -> Void
+        move: (URL) throws -> Void,
+        volume: URL? = nil
     ) -> CleanupReport {
+        // 옮긴 뒤에는 파일이 없으므로 그 폴더로 볼륨을 잰다.
+        let volume = volume?.deletingLastPathComponent() ?? paths.home
         var report = CleanupReport()
-        report.availableBefore = VolumeStatus.read(for: paths.home)?.available
+        report.availableBefore = VolumeStatus.read(for: volume)?.available
         for (url, validate) in items {
             do {
                 try validate(url)
@@ -190,7 +198,7 @@ public struct Cleaner: Sendable {
                 logger?.log("실패 \(url.path): \(error.localizedDescription)")
             }
         }
-        report.availableAfter = VolumeStatus.read(for: paths.home)?.available
+        report.availableAfter = VolumeStatus.read(for: volume)?.available
         return report
     }
 

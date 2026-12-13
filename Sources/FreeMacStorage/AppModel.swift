@@ -78,7 +78,7 @@ final class AppModel {
     init() {
         rules = DefaultRules.all(paths: paths)
         cleaner = Cleaner(paths: paths, logger: .standard(home: paths.home))
-        largeFiles = LargeFilesModel(home: paths.home, cleaner: cleaner)
+        largeFiles = LargeFilesModel(paths: paths, cleaner: cleaner)
         uninstaller = UninstallerModel(paths: paths, cleaner: cleaner)
         restartMenuBarUpdates()
         startUpdateChecks()
