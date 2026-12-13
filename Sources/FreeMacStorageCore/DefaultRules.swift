@@ -70,6 +70,20 @@ public enum DefaultRules {
             ))
         }
 
+        // MARK: 휴지통
+
+        rules.append(CleanupRule(
+            id: "trash",
+            title: "휴지통",
+            summary: "휴지통에 있는 항목을 완전히 삭제합니다. 삭제한 뒤에는 되돌릴 수 없습니다.",
+            category: .trash,
+            risk: .review,
+            method: .delete,
+            targets: [CleanupTarget(paths.homePath(".Trash"), scope: .contents)],
+            note: "내장 디스크의 휴지통만 비웁니다.",
+            requiresFullDiskAccess: true
+        ))
+
         // MARK: 개발 도구
 
         rules += [

@@ -235,6 +235,23 @@ final class Sandbox {
         #expect(box.exists(apple) && box.exists(slack) && box.exists(brew))
     }
 
+    @Test func trashRuleEmptiesTrashButKeepsTheFolder() throws {
+        let box = try Sandbox()
+        let trash = box.home.appendingPathComponent(".Trash")
+        try box.file(trash.appendingPathComponent("old.zip"), bytes: 10_000)
+        try box.file(trash.appendingPathComponent("folder/inner"))
+
+        let rule = try #require(DefaultRules.all(paths: box.paths).first { $0.id == "trash" })
+        #expect(rule.requiresFullDiskAccess)
+        #expect(rule.method == .delete && rule.category == .trash)
+
+        let report = Cleaner(paths: box.paths).run(rules: [rule], runningBundleIDs: [])
+        #expect(report.deletedCount == 2)
+        #expect(box.exists(trash))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trash.path).isEmpty)
+        #expect(throws: SafetyError.self) { try SafetyGuard(paths: box.paths).validateRemovable(trash) }
+    }
+
     @Test func junkRulesAreSafeDeletes() {
         let rules = DefaultRules.all(paths: SystemPaths.current).filter { $0.category == .junk }
         #expect(Set(rules.map(\.id)) == ["user-caches", "user-logs", "chrome-code-sign-clone"])

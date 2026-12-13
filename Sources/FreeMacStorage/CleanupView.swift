@@ -14,7 +14,10 @@ struct CleanupView: View {
                     ForEach(rules(.developer, .safe)) { RuleRow(rule: $0) }
                 }
                 Section("검토 필요: 쓰고 있는지 확인한 뒤 정리 (휴지통으로 이동)") {
-                    ForEach(model.rules.filter { $0.risk == .review }) { RuleRow(rule: $0) }
+                    ForEach(model.rules.filter { $0.risk == .review && $0.category != .trash }) { RuleRow(rule: $0) }
+                }
+                Section("휴지통 (완전히 삭제, 되돌릴 수 없음)") {
+                    ForEach(model.rules.filter { $0.category == .trash }) { RuleRow(rule: $0) }
                 }
             }
             Divider()
@@ -74,6 +77,9 @@ struct RuleRow: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
                 }
+                if rule.requiresFullDiskAccess && !model.hasFullDiskAccess {
+                    FullDiskAccessHint()
+                }
                 if let note = rule.note {
                     Label(note, systemImage: "info.circle")
                         .font(.caption)
@@ -98,6 +104,38 @@ struct RuleRow: View {
             .frame(minWidth: 80, alignment: .trailing)
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// 휴지통처럼 보호된 위치를 정리하려면 권한이 필요하다는 안내와 대안
+struct FullDiskAccessHint: View {
+    @Environment(AppModel.self) private var model
+    @State private var confirmingFinder = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("크기를 확인하고 비우려면 '전체 디스크 접근' 권한이 필요합니다.", systemImage: "lock.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            HStack {
+                Button("권한 설정 열기") { FullDiskAccess.openSystemSettings() }
+                Button("Finder로 휴지통 비우기…") { confirmingFinder = true }
+                Button("다시 확인") { Task { await model.scanRules() } }
+            }
+            .controlSize(.small)
+            Text("권한 목록에 Free Mac Storage를 추가하고 켠 뒤 '다시 확인'을 누르세요.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .confirmationDialog("Finder로 휴지통을 비울까요?", isPresented: $confirmingFinder) {
+            Button("휴지통 비우기", role: .destructive) {
+                Task { await model.emptyTrashWithFinder() }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("연결된 모든 디스크의 휴지통이 완전히 삭제되며 되돌릴 수 없습니다. 처음에는 macOS가 Finder 제어를 허용할지 묻습니다.")
+        }
     }
 }
 

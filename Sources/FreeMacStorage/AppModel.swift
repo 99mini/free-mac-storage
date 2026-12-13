@@ -241,7 +241,27 @@ final class AppModel {
 
     // MARK: 상태
 
+    /// "전체 디스크 접근" 권한 (휴지통을 읽고 비우는 데 필요)
+    var hasFullDiskAccess = false
+
+    /// 권한이 없을 때: Finder에게 휴지통 비우기를 요청하고, 확보된 공간을 결과 창으로 보여준다.
+    func emptyTrashWithFinder() async {
+        var report = CleanupReport()
+        report.availableBefore = VolumeStatus.read(for: paths.home)?.available
+        if let error = FinderTrash.empty() {
+            report.failures.append(CleanupFailure(path: "Finder", reason: error))
+        } else {
+            report.deletedCount = 1
+        }
+        // Finder는 비동기로 지우므로 잠시 기다린 뒤 여유 공간을 잰다.
+        try? await Task.sleep(for: .seconds(2))
+        report.availableAfter = VolumeStatus.read(for: paths.home)?.available
+        lastReport = report
+        await scanRules()
+    }
+
     func refreshStatus() {
+        hasFullDiskAccess = FullDiskAccess.isGranted(home: paths.home)
         volume = VolumeStatus.read(for: paths.home)
         var running = Set<String>()
         for app in NSWorkspace.shared.runningApplications {

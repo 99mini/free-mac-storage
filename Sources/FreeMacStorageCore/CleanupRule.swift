@@ -26,6 +26,8 @@ public enum RuleCategory: String, Sendable, CaseIterable {
     case junk
     /// 개발 도구가 남기는 캐시와 데이터.
     case developer
+    /// 휴지통. 비우면 되돌릴 수 없다.
+    case trash
 }
 
 /// `contents` 범위에서 폴더 안의 어떤 항목을 정리할지 고르는 조건.
@@ -98,6 +100,8 @@ public struct CleanupRule: Identifiable, Sendable {
     public let blockingApps: [BlockingApp]
     /// 표시 용량이 실제와 다를 수 있는 경우 등 추가 안내.
     public let note: String?
+    /// macOS가 보호하는 위치라서 "전체 디스크 접근" 권한이 있어야 읽고 지울 수 있다.
+    public let requiresFullDiskAccess: Bool
 
     public init(
         id: String,
@@ -108,8 +112,10 @@ public struct CleanupRule: Identifiable, Sendable {
         method: CleanupMethod,
         targets: [CleanupTarget],
         blockingApps: [BlockingApp] = [],
-        note: String? = nil
+        note: String? = nil,
+        requiresFullDiskAccess: Bool = false
     ) {
+        self.requiresFullDiskAccess = requiresFullDiskAccess
         self.id = id
         self.title = title
         self.summary = summary

@@ -3,6 +3,11 @@ import Foundation
 public struct CleanupFailure: Sendable, Hashable {
     public let path: String
     public let reason: String
+
+    public init(path: String, reason: String) {
+        self.path = path
+        self.reason = reason
+    }
 }
 
 public struct SkippedRule: Sendable, Hashable {
@@ -17,6 +22,8 @@ public struct CleanupReport: Sendable {
     public var skipped: [SkippedRule] = []
     public var availableBefore: Int64?
     public var availableAfter: Int64?
+
+    public init() {}
 
     /// 폴더 크기 합이 아니라 정리 전후 디스크 여유 공간의 차이.
     public var freedBytes: Int64? {

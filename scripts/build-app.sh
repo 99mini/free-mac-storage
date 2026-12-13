@@ -31,6 +31,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>${VERSION}</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSAppleEventsUsageDescription</key><string>휴지통을 비우도록 Finder에게 요청할 때 사용합니다.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

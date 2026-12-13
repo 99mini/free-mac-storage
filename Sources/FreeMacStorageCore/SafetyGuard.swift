@@ -33,7 +33,7 @@ public struct SafetyGuard: Sendable {
     ]
 
     /// 폴더 자체는 보호하지만 안의 항목은 정리할 수 있는 폴더.
-    static let clearableHomeRelative = ["Library/Caches", "Library/Logs"]
+    static let clearableHomeRelative = ["Library/Caches", "Library/Logs", ".Trash"]
 
     static let protectedSystem = [
         "/", "/System", "/Applications", "/Library", "/Users", "/Volumes",
