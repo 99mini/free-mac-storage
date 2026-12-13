@@ -1,0 +1,49 @@
+name: Release
+
+# 사용법: VERSION 파일을 올리고 커밋한 뒤
+#   git tag "v$(cat VERSION)" && git push origin "v$(cat VERSION)"
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches VERSION
+        run: |
+          expected="v$(cat VERSION)"
+          if [ "$expected" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::태그($GITHUB_REF_NAME)와 VERSION 파일($expected)이 다릅니다."
+            exit 1
+          fi
+
+      - name: Test
+        run: swift test
+
+      - name: Build universal app and zip
+        run: ./scripts/package-release.sh
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## 설치 / 업데이트
+
+          ```sh
+          curl -fsSL https://raw.githubusercontent.com/99mini/free-mac-storage/main/install.sh | bash
+          ```
+
+          이미 설치되어 있다면 앱의 설정 > 일반 > 업데이트에서도 업데이트할 수 있습니다.
+          EOF
+          gh release create "$GITHUB_REF_NAME" \
+            build/FreeMacStorage.zip build/FreeMacStorage.zip.sha256 \
+            --title "Free Mac Storage ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md \
+            --generate-notes
