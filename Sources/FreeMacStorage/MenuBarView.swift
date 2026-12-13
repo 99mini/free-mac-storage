@@ -2,16 +2,24 @@ import AppKit
 import FreeMacStorageCore
 import SwiftUI
 
-/// 메뉴 막대에 보이는 표시: 디스크 아이콘 + 남은 공간
+/// 메뉴 막대에 보이는 표시. 설정에서 고른 항목을 한 줄 글자로 이어 붙인다.
+/// (메뉴 막대 항목은 이미지 하나와 글자 하나만 안정적으로 그려지므로 Text 하나로 만든다.)
 struct MenuBarLabel: View {
     let model: AppModel
+    @AppStorage(MenuBarSettings.itemsKey) private var itemsRaw = MenuBarSettings.defaultItems
+    @AppStorage(MenuBarSettings.showIconKey) private var showIcon = true
+    @AppStorage(MenuBarSettings.showLabelsKey) private var showLabels = true
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "internaldrive")
-            if let volume = model.volume {
-                Text(String(format: "%.0f GB", Double(volume.available) / 1_000_000_000))
+        let text = model.menuBarText(items: MenuBarSettings.items(from: itemsRaw), showLabels: showLabels)
+        // 아무것도 표시하지 않으면 메뉴 막대에서 사라지므로 그때는 아이콘을 보여준다.
+        if showIcon || text.isEmpty {
+            HStack(spacing: 3) {
+                Image(systemName: "internaldrive")
+                if !text.isEmpty { Text(text).monospacedDigit() }
             }
+        } else {
+            Text(text).monospacedDigit()
         }
     }
 }
@@ -154,6 +162,12 @@ struct MenuBarPanel: View {
                 NSApp.activate()
             }
             Spacer()
+            SettingsLink {
+                Image(systemName: "gearshape")
+            }
+            .help("설정")
+            // 메뉴 막대 패널에서 열면 설정 창이 뒤에 깔리므로 앱을 앞으로 가져온다.
+            .simultaneousGesture(TapGesture().onEnded { NSApp.activate() })
             Button("종료") { NSApp.terminate(nil) }
         }
         .padding(.horizontal, 14)

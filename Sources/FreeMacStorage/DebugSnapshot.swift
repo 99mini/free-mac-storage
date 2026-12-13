@@ -15,9 +15,14 @@ enum DebugSnapshot {
             await model.scanRules()
             model.refreshSystem()
 
-            // FMS_SNAPSHOT_VIEW: overview (기본) | menubar | home
+            for showLabels in [true, false] {
+                print("menubar:", model.menuBarText(items: MenuBarSettings.currentItems, showLabels: showLabels))
+            }
+
+            // FMS_SNAPSHOT_VIEW: overview (기본) | menubar | home | settings
             let content: AnyView = switch ProcessInfo.processInfo.environment["FMS_SNAPSHOT_VIEW"] {
             case "menubar": AnyView(MenuBarPanel())
+            case "settings": AnyView(SettingsView())
             case "home": AnyView(TabPage { HomeUsageView() }.frame(width: 820, height: 560))
             default: AnyView(OverviewContent().frame(width: 820))
             }

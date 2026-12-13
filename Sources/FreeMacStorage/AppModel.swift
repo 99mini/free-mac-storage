@@ -69,18 +69,70 @@ final class AppModel {
     var homeProgress = (done: 0, total: 0)
     private var homeTask: Task<Void, Never>?
 
-    @ObservationIgnored private var volumeTask: Task<Void, Never>?
+    @ObservationIgnored private var menuBarTask: Task<Void, Never>?
 
     init() {
         rules = DefaultRules.all(paths: paths)
         cleaner = Cleaner(paths: paths, logger: .standard(home: paths.home))
-        // 메뉴 막대의 남은 공간 표시용. 창과 패널이 닫혀 있어도 30초마다 갱신한다.
-        let home = paths.home
-        volumeTask = Task { [weak self] in
+        restartMenuBarUpdates()
+    }
+
+    // MARK: 메뉴 막대
+
+    /// 메뉴 막대에 표시할 값을 창과 패널이 닫혀 있어도 갱신한다.
+    /// CPU·메모리처럼 자주 바뀌는 항목이 있을 때만 짧은 주기로 읽는다.
+    /// 설정이 바뀌면 다시 호출해 바로 반영한다.
+    func restartMenuBarUpdates() {
+        menuBarTask?.cancel()
+        menuBarTask = Task { [weak self] in
             while !Task.isCancelled {
-                self?.volume = VolumeStatus.read(for: home)
-                try? await Task.sleep(for: .seconds(30))
+                let items = MenuBarSettings.currentItems
+                self?.refreshMenuBar(items)
+                let live = items.contains(where: \.isLive)
+                let interval = live ? MenuBarSettings.currentInterval : MenuBarSettings.slowInterval
+                try? await Task.sleep(for: .seconds(interval))
             }
+        }
+    }
+
+    private func refreshMenuBar(_ items: [MenuBarItem]) {
+        volume = VolumeStatus.read(for: paths.home)
+        if items.contains(.cpu) { sampleCPU() }
+        if items.contains(.memory) { memory = MemoryStatus.read() }
+        if items.contains(.battery) { battery = BatteryInfo.read() }
+        if items.contains(.network) { network = networkSampler.sample() }
+    }
+
+    /// 메뉴 막대에 보일 글자 (예: "CPU 21% · 메모리 66% · 남은 58 GB")
+    func menuBarText(items: [MenuBarItem], showLabels: Bool) -> String {
+        items.compactMap { item -> String? in
+            guard let value = menuBarValue(item) else { return nil }
+            let label = showLabels ? item.shortLabel : ""
+            return label.isEmpty ? value : "\(label) \(value)"
+        }
+        .joined(separator: " · ")
+    }
+
+    private func menuBarValue(_ item: MenuBarItem) -> String? {
+        switch item {
+        case .freeSpace:
+            volume.map { String(format: "%.0f GB", Double($0.available) / 1_000_000_000) }
+        case .diskUsage:
+            volume.map { "\(Int(($0.usedFraction * 100).rounded()))%" }
+        case .cpu:
+            cpu.map { "\(Int(($0.usage * 100).rounded()))%" }
+        case .memory:
+            memory.map { "\(Int(($0.usedFraction * 100).rounded()))%" }
+        case .battery:
+            battery.map { "\(Int(($0.level * 100).rounded()))%" }
+        case .network:
+            network.map { snapshot in
+                let up = Int64(snapshot.uploadPerSecond ?? 0).formattedRate
+                let down = Int64(snapshot.downloadPerSecond ?? 0).formattedRate
+                return "↑\(up) ↓\(down)"
+            }
+        case .junk:
+            isScanningJunk ? nil : cleanableJunkSize.formattedBytes
         }
     }
 
@@ -190,18 +242,21 @@ final class AppModel {
 
     /// 요약 탭이 보이는 동안 주기적으로 호출된다.
     func refreshSystem() {
-        if let load = cpuSampler.sample() {
-            cpu = load
-            cpuHistory.append(load.usage)
-            if cpuHistory.count > Self.cpuHistoryCapacity {
-                cpuHistory.removeFirst(cpuHistory.count - Self.cpuHistoryCapacity)
-            }
-        }
+        sampleCPU()
         memoryPressure = MemoryStatus.pressure()
         battery = BatteryInfo.read()
         network = networkSampler.sample()
         volume = VolumeStatus.read(for: paths.home)
         refreshMemory()
+    }
+
+    private func sampleCPU() {
+        guard let load = cpuSampler.sample() else { return }
+        cpu = load
+        cpuHistory.append(load.usage)
+        if cpuHistory.count > Self.cpuHistoryCapacity {
+            cpuHistory.removeFirst(cpuHistory.count - Self.cpuHistoryCapacity)
+        }
     }
 
     func refreshMemory() {
