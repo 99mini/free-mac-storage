@@ -278,6 +278,49 @@ final class Sandbox {
     }
 }
 
+@Suite struct ToolCleanupTests {
+    @Test func parsesDockerSizes() {
+        #expect(ToolCleanup.parseDockerSize("1.53GB") == 1_530_000_000)
+        #expect(ToolCleanup.parseDockerSize("512kB") == 512_000)
+        #expect(ToolCleanup.parseDockerSize("0B") == 0)
+        #expect(ToolCleanup.parseDockerSize("12.5MB") == 12_500_000)
+        #expect(ToolCleanup.parseDockerSize("abc") == nil)
+    }
+
+    @Test func sumsDockerReclaimable() {
+        let output = """
+        {"Active":"2","Reclaimable":"1.5GB (71%)","Size":"2.1GB","TotalCount":"5","Type":"Images"}
+        {"Active":"0","Reclaimable":"20MB (100%)","Size":"20MB","TotalCount":"3","Type":"Containers"}
+        {"Active":"1","Reclaimable":"0B (0%)","Size":"300MB","TotalCount":"1","Type":"Local Volumes"}
+        """
+        #expect(ToolCleanup.parseDockerReclaimable(output) == 1_520_000_000)
+    }
+
+    @Test func extractsUnavailableSimulatorDataPaths() {
+        let json = """
+        {"devices": {
+          "com.apple.CoreSimulator.SimRuntime.iOS-16-0": [
+            {"udid": "A", "isAvailable": false, "dataPath": "/sim/A/data", "name": "iPhone 14"},
+            {"udid": "B", "isAvailable": true, "dataPath": "/sim/B/data", "name": "iPhone 14 Pro"}
+          ],
+          "com.apple.CoreSimulator.SimRuntime.iOS-15-0": [
+            {"udid": "C", "isAvailable": false, "dataPath": "/sim/C/data", "name": "iPhone 13"}
+          ]
+        }}
+        """
+        #expect(Set(ToolCleanup.parseUnavailableSimulatorDataPaths(json)) == ["/sim/A/data", "/sim/C/data"])
+        #expect(ToolCleanup.parseUnavailableSimulatorDataPaths("not json").isEmpty)
+    }
+
+    @Test func commandRunnerCapturesOutputAndStatus() {
+        let ok = CommandRunner.run("/bin/echo", ["hello"])
+        #expect(ok.succeeded && ok.output == "hello\n")
+        let failed = CommandRunner.run("/bin/ls", ["/definitely/not/here"])
+        #expect(!failed.succeeded && !failed.output.isEmpty)
+        #expect(!CommandRunner.run("/no/such/binary", []).succeeded)
+    }
+}
+
 @Suite struct UpdateCheckerTests {
     @Test func comparesVersions() throws {
         let v = { (text: String) throws -> AppVersion in try #require(AppVersion(text)) }

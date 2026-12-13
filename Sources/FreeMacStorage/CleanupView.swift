@@ -19,6 +19,9 @@ struct CleanupView: View {
                 Section("휴지통 (완전히 삭제, 되돌릴 수 없음)") {
                     ForEach(model.rules.filter { $0.category == .trash }) { RuleRow(rule: $0) }
                 }
+                Section("도구 명령으로 정리 (각 도구의 공식 명령 실행)") {
+                    ForEach(model.tools) { ToolRow(tool: $0) }
+                }
             }
             Divider()
             HStack {
@@ -104,6 +107,72 @@ struct RuleRow: View {
             .frame(minWidth: 80, alignment: .trailing)
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Docker·시뮬레이터처럼 폴더를 직접 지우면 위험한 것은 도구의 공식 명령으로 정리한다.
+struct ToolRow: View {
+    @Environment(AppModel.self) private var model
+    let tool: ToolCleanup
+    @State private var confirming = false
+
+    var body: some View {
+        let measurement = model.toolMeasurements[tool.id] ?? nil
+        let isRunning = model.runningToolID == tool.id
+
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "terminal")
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tool.title).font(.headline)
+                Text(tool.summary).font(.callout).foregroundStyle(.secondary)
+                if case .unavailable(let reason) = measurement {
+                    Label(reason, systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                if let note = tool.note {
+                    Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                }
+                Text(tool.commandDescription)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.tertiary)
+                    .textSelection(.enabled)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 6) {
+                Group {
+                    switch measurement {
+                    case nil: ProgressView().controlSize(.small)
+                    case .size(let bytes): Text(bytes == 0 ? "없음" : bytes.formattedBytes)
+                    case .unavailable: Text("–")
+                    }
+                }
+                .font(.body.monospacedDigit())
+                if isRunning {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("실행…") { confirming = true }
+                        .controlSize(.small)
+                        .disabled(!canRun(measurement) || model.runningToolID != nil)
+                }
+            }
+            .frame(minWidth: 80, alignment: .trailing)
+        }
+        .padding(.vertical, 4)
+        .confirmationDialog("\(tool.title)를 정리할까요?", isPresented: $confirming) {
+            Button("실행", role: .destructive) { Task { await model.runTool(tool) } }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("다음 명령을 실행합니다:\n\(tool.commandDescription)")
+        }
+    }
+
+    private func canRun(_ measurement: ToolMeasurement?) -> Bool {
+        if case .size(let bytes) = measurement { return bytes > 0 }
+        return false
     }
 }
 
@@ -214,8 +283,16 @@ struct ReportSheet: View {
             if let freed = report.freedBytes {
                 Text("실제로 확보된 공간: \(freed.formattedBytes)").font(.title3)
             }
-            Text("삭제 \(report.deletedCount)개 · 휴지통으로 이동 \(report.trashedCount)개")
-                .foregroundStyle(.secondary)
+            if report.notes.isEmpty || report.deletedCount + report.trashedCount > 0 {
+                Text("삭제 \(report.deletedCount)개 · 휴지통으로 이동 \(report.trashedCount)개")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(report.notes, id: \.self) { note in
+                Text(note)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
             if report.trashedCount > 0 {
                 Text("휴지통을 비우면 공간이 더 확보됩니다.").font(.callout).foregroundStyle(.secondary)
             }

@@ -241,6 +241,46 @@ final class AppModel {
 
     // MARK: 상태
 
+    // MARK: 도구 명령으로 정리
+
+    let tools = ToolCleanup.all
+    /// nil이면 측정 중
+    var toolMeasurements: [String: ToolMeasurement?] = [:]
+    var runningToolID: String?
+
+    func measureTools() async {
+        for tool in tools { toolMeasurements[tool.id] = .some(nil) }
+        await withTaskGroup(of: (String, ToolMeasurement).self) { group in
+            for tool in tools {
+                group.addTask { (tool.id, tool.measure()) }
+            }
+            for await (id, measurement) in group {
+                toolMeasurements[id] = .some(measurement)
+            }
+        }
+    }
+
+    func runTool(_ tool: ToolCleanup) async {
+        runningToolID = tool.id
+        let logger = CleanupLogger.standard(home: paths.home)
+        var report = CleanupReport()
+        report.availableBefore = VolumeStatus.read(for: paths.home)?.available
+        logger.log("명령 실행: \(tool.commandDescription)")
+        let result = await Task.detached(priority: .userInitiated) { tool.run() }.value
+        logger.log("명령 종료(\(result.status)): \(tool.commandDescription)")
+        report.availableAfter = VolumeStatus.read(for: paths.home)?.available
+        let lastLines = result.output.split(whereSeparator: \.isNewline).suffix(3).joined(separator: "\n")
+        if result.succeeded {
+            report.notes.append("\(tool.title): 완료")
+            if !lastLines.isEmpty { report.notes.append(lastLines) }
+        } else {
+            report.failures.append(CleanupFailure(path: tool.commandDescription, reason: lastLines))
+        }
+        runningToolID = nil
+        lastReport = report
+        await measureTools()
+    }
+
     /// "전체 디스크 접근" 권한 (휴지통을 읽고 비우는 데 필요)
     var hasFullDiskAccess = false
 
@@ -303,6 +343,8 @@ final class AppModel {
 
     func scanRules() async {
         refreshStatus()
+        // 도구 명령 측정은 외부 프로그램을 실행하므로 따로 진행한다.
+        Task { await measureTools() }
         isScanningRules = true
         for rule in rules { sizes[rule.id] = .scanning }
 

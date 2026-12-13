@@ -22,6 +22,8 @@ public struct CleanupReport: Sendable {
     public var skipped: [SkippedRule] = []
     public var availableBefore: Int64?
     public var availableAfter: Int64?
+    /// 명령 실행처럼 항목 수로 나타낼 수 없는 결과 설명
+    public var notes: [String] = []
 
     public init() {}
 
