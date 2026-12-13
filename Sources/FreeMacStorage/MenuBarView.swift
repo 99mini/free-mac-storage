@@ -79,6 +79,13 @@ struct MenuBarPanel: View {
             }
             Divider()
             network
+            if let update = model.availableUpdate {
+                Divider()
+                UpdateActions(update: update)
+                    .font(.callout)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+            }
             Divider()
             footer
         }

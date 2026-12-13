@@ -1,4 +1,17 @@
 import Foundation
+import FreeMacStorageCore
+
+/// 업데이트 확인 설정 (UserDefaults)
+enum UpdateSettings {
+    static let autoCheckKey = "update.autoCheck"
+    static let defaultAutoCheck = true
+    static let installCommand =
+        "curl -fsSL https://raw.githubusercontent.com/\(UpdateChecker.repository)/main/install.sh | bash"
+
+    static var autoCheck: Bool {
+        UserDefaults.standard.object(forKey: autoCheckKey) as? Bool ?? defaultAutoCheck
+    }
+}
 
 /// 공간 부족 알림 설정 (UserDefaults)
 enum AlertSettings {

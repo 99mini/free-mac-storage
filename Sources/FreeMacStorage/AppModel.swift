@@ -75,6 +75,65 @@ final class AppModel {
         rules = DefaultRules.all(paths: paths)
         cleaner = Cleaner(paths: paths, logger: .standard(home: paths.home))
         restartMenuBarUpdates()
+        startUpdateChecks()
+    }
+
+    // MARK: 업데이트
+
+    var availableUpdate: ReleaseInfo?
+    var updateStatusMessage: String?
+    var isCheckingUpdate = false
+    @ObservationIgnored private var updateTask: Task<Void, Never>?
+
+    var currentVersion: AppVersion? { Bundle.main.shortVersion.flatMap(AppVersion.init) }
+
+    /// 실행 5초 뒤, 그 다음부터 하루에 한 번 확인한다 (설정에서 끌 수 있음).
+    private func startUpdateChecks() {
+        guard Bundle.main.isAppBundle else { return }
+        updateTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            while !Task.isCancelled {
+                if UpdateSettings.autoCheck { await self?.checkForUpdates(userInitiated: false) }
+                try? await Task.sleep(for: .seconds(24 * 60 * 60))
+            }
+        }
+    }
+
+    func checkForUpdates(userInitiated: Bool) async {
+        guard let current = currentVersion else {
+            updateStatusMessage = "개발 빌드에서는 업데이트를 확인하지 않습니다."
+            return
+        }
+        isCheckingUpdate = true
+        defer { isCheckingUpdate = false }
+        do {
+            let latest = try await UpdateChecker.latestRelease()
+            if latest.version > current {
+                availableUpdate = latest
+                updateStatusMessage = "새 버전 v\(latest.version)을 설치할 수 있습니다."
+            } else {
+                availableUpdate = nil
+                updateStatusMessage = "최신 버전입니다 (v\(current))."
+            }
+        } catch {
+            if userInitiated { updateStatusMessage = "확인하지 못했습니다: \(error.localizedDescription)" }
+        }
+    }
+
+    /// 설치 스크립트를 앱과 분리된 프로세스로 실행하고 앱을 끝낸다.
+    /// 스크립트가 새 버전을 설치한 뒤 앱을 다시 연다.
+    func installUpdate() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "dev.freemacstorage.FreeMacStorage"
+        let script = "sleep 1; \(UpdateSettings.installCommand) && open -b \(bundleID)"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = ["-c", script]
+        do {
+            try process.run()
+            NSApp.terminate(nil)
+        } catch {
+            updateStatusMessage = "업데이트를 시작하지 못했습니다: \(error.localizedDescription)"
+        }
     }
 
     // MARK: 메뉴 막대

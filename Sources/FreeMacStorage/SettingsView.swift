@@ -1,3 +1,4 @@
+import FreeMacStorageCore
 import SwiftUI
 
 /// 설정 창 (⌘,)
@@ -21,6 +22,7 @@ struct GeneralSettingsView: View {
     @State private var loginError: String?
     @AppStorage(AlertSettings.enabledKey) private var alertEnabled = AlertSettings.defaultEnabled
     @AppStorage(AlertSettings.thresholdKey) private var thresholdGB = AlertSettings.defaultThresholdGB
+    @AppStorage(UpdateSettings.autoCheckKey) private var autoCheckUpdates = UpdateSettings.defaultAutoCheck
 
     var body: some View {
         Form {
@@ -70,6 +72,26 @@ struct GeneralSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section("업데이트") {
+                LabeledContent("현재 버전", value: model.currentVersion.map { "v\($0)" } ?? "개발 빌드")
+                Toggle("자동으로 업데이트 확인 (하루 한 번)", isOn: $autoCheckUpdates)
+                HStack {
+                    if model.isCheckingUpdate {
+                        ProgressView().controlSize(.small)
+                    } else if let message = model.updateStatusMessage {
+                        Text(message).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("지금 확인") {
+                        Task { await model.checkForUpdates(userInitiated: true) }
+                    }
+                    .disabled(model.isCheckingUpdate)
+                }
+                if let update = model.availableUpdate {
+                    UpdateActions(update: update)
+                }
+            }
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
@@ -79,6 +101,30 @@ struct GeneralSettingsView: View {
             model.checkLowSpace()
         }
         .onChange(of: thresholdGB) { model.checkLowSpace() }
+    }
+}
+
+/// "릴리스 노트" + "업데이트" 버튼 (설정 창과 메뉴 막대 패널이 함께 쓴다)
+struct UpdateActions: View {
+    @Environment(AppModel.self) private var model
+    let update: ReleaseInfo
+    @State private var confirming = false
+
+    var body: some View {
+        HStack {
+            Label("v\(update.version.description) 사용 가능", systemImage: "arrow.down.circle.fill")
+                .foregroundStyle(.blue)
+            Spacer()
+            Link("릴리스 노트", destination: update.pageURL)
+            Button("업데이트") { confirming = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .confirmationDialog("v\(update.version.description)으로 업데이트할까요?", isPresented: $confirming) {
+            Button("업데이트") { model.installUpdate() }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("앱이 종료되고, 새 버전을 내려받아 설치한 뒤 다시 열립니다. 몇 초 걸립니다.")
+        }
     }
 }
 

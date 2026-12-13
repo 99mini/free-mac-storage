@@ -261,6 +261,26 @@ final class Sandbox {
     }
 }
 
+@Suite struct UpdateCheckerTests {
+    @Test func comparesVersions() throws {
+        let v = { (text: String) throws -> AppVersion in try #require(AppVersion(text)) }
+        #expect(try v("v0.6.0") < v("0.7.0"))
+        #expect(try v("0.10.0") > v("0.9.9"))
+        #expect(try v("1.0") == v("1.0.0"))
+        #expect(try !(v("0.6.0") < v("v0.6.0")))
+        #expect(AppVersion("v1.x") == nil)
+        #expect(AppVersion("") == nil)
+    }
+
+    @Test func parsesGitHubLatestRelease() throws {
+        let json = #"{"tag_name": "v0.7.0", "html_url": "https://github.com/99mini/free-mac-storage/releases/tag/v0.7.0", "draft": false}"#
+        let release = try UpdateChecker.parseLatestRelease(Data(json.utf8))
+        #expect(release.version.description == "0.7.0")
+        #expect(release.tag == "v0.7.0")
+        #expect(release.pageURL.absoluteString.hasSuffix("/v0.7.0"))
+    }
+}
+
 @Suite struct LowSpaceMonitorTests {
     let gb: Int64 = 1_000_000_000
 

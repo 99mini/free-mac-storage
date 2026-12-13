@@ -54,8 +54,11 @@ if [ -d "$DEST" ]; then
     # 같은 앱일 때만 교체한다.
     dest_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEST/Contents/Info.plist" 2>/dev/null || true)"
     [ "$dest_id" = "$BUNDLE_ID" ] || fail "$DEST 에 다른 앱이 있습니다 ($dest_id). 설치를 중단합니다."
-    osascript -e 'quit app "Free Mac Storage"' >/dev/null 2>&1 || true
-    sleep 1
+    # 실행 중일 때만 종료를 요청한다 (앱의 "업데이트" 버튼은 앱을 먼저 끝낸 뒤 이 스크립트를 실행한다).
+    if pgrep -xq FreeMacStorage; then
+        osascript -e 'quit app "Free Mac Storage"' >/dev/null 2>&1 || true
+        sleep 1
+    fi
     rm -rf "$DEST"
 fi
 
