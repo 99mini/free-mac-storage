@@ -22,9 +22,13 @@ curl -fsSL https://raw.githubusercontent.com/99mini/free-mac-storage/main/instal
 
 ## 기능
 
-- **요약**
-  - **메모리 사용량**: 활동 모니터의 "사용된 메모리"와 같은 기준으로 보여줍니다. 앱, 고정, 압축 메모리로 나눠 표시하고, 3초마다 새로 고칩니다.
+- **요약**: 2초마다 새로 고칩니다.
+  - **메모리**: 활동 모니터의 "사용된 메모리"와 같은 기준입니다. 압력, 앱 메모리, 와이어드 메모리, 압축됨, 캐시된 파일을 보여줍니다.
   - **정크 파일**: 앱 캐시, 앱 로그, Chrome 코드 서명 복제본의 크기를 합산합니다. "정리" 버튼 하나로 지울 수 있습니다.
+  - **CPU**: 시스템, 사용자, 대기 비율과 최근 2분 그래프를 보여줍니다.
+  - **저장 공간**: 사용한 공간, 남은 공간, 전체 용량을 보여줍니다.
+  - **배터리**: 충전량, 전원, 성능 최대치, 사이클 수, 온도를 보여줍니다. 배터리가 없는 Mac에서는 이 항목이 없다고 표시됩니다.
+  - **네트워크**: 연결 종류(Wi-Fi 등), 로컬 IP, 업로드·다운로드 속도를 보여줍니다.
   - **메모리를 많이 쓰는 앱**: 상위 앱 목록을 보여주고, 정상 종료를 요청할 수 있습니다. 저장하지 않은 작업이 있으면 앱이 먼저 물어봅니다.
 - **청소**: 항목별로 크기를 확인하고, 선택한 것만 정리합니다.
   - 정크 파일 (바로 삭제): 앱 캐시, 앱 로그, Chrome 코드 서명 복제본
@@ -54,6 +58,7 @@ macOS 14 이상과 Xcode가 필요합니다. universal 빌드에 Xcode가 쓰입
 ```sh
 swift test                      # 핵심 로직 테스트 (임시 폴더에서만 동작)
 swift run FreeMacStorage        # 개발 중 바로 실행
+FMS_SNAPSHOT=/tmp/o.png swift run FreeMacStorage   # 요약 탭을 PNG로 저장 (디버그 빌드 전용, FMS_SNAPSHOT_DARK=1 로 다크 모드)
 ./scripts/build-app.sh          # "build/Free Mac Storage.app" 생성
 ./scripts/install-local.sh      # 소스에서 빌드해 /Applications 에 설치
 ./scripts/make-icon.sh          # Resources/AppIcon.icns 다시 그리기

@@ -8,13 +8,16 @@ struct FreeMacStorageApp: App {
     init() {
         // `swift run`으로 실행해도 Dock과 메뉴 막대가 있는 일반 앱으로 뜨게 한다.
         NSApplication.shared.setActivationPolicy(.regular)
+        #if DEBUG
+        DebugSnapshot.runIfRequested()
+        #endif
     }
 
     var body: some Scene {
         WindowGroup("Free Mac Storage") {
             ContentView()
                 .environment(model)
-                .frame(minWidth: 760, minHeight: 560)
+                .frame(minWidth: 780, minHeight: 680)
                 .onAppear { NSApp.activate() }
         }
         .windowResizability(.contentMinSize)
@@ -26,19 +29,22 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 0) {
-            VolumeHeader()
-            Divider()
-            TabView {
-                OverviewView()
-                    .tabItem { Label("요약", systemImage: "gauge.with.dots.needle.50percent") }
+        TabView {
+            // 요약 탭에는 저장 공간 카드가 있으므로 디스크 헤더는 나머지 탭에만 둔다.
+            OverviewView()
+                .tabItem { Label("요약", systemImage: "gauge.with.dots.needle.50percent") }
+            VStack(spacing: 0) {
+                VolumeHeader()
                 CleanupView()
-                    .tabItem { Label("청소", systemImage: "sparkles") }
-                HomeUsageView()
-                    .tabItem { Label("홈 폴더 점검", systemImage: "folder") }
             }
-            .padding(12)
+            .tabItem { Label("청소", systemImage: "sparkles") }
+            VStack(spacing: 0) {
+                VolumeHeader()
+                HomeUsageView()
+            }
+            .tabItem { Label("홈 폴더 점검", systemImage: "folder") }
         }
+        .padding(12)
         .task { await model.scanRules() }
         .sheet(isPresented: $model.isConfirmingCleanup) { ConfirmCleanupSheet() }
         .sheet(isPresented: Binding(
@@ -68,8 +74,7 @@ struct VolumeHeader: View {
                             .font(.headline)
                             .foregroundStyle(low ? .red : .primary)
                     }
-                    ProgressView(value: volume.usedFraction)
-                        .tint(low ? .red : .accentColor)
+                    MeterBar(fraction: volume.usedFraction, tint: low ? .red : .accentColor, height: 8)
                     Text("사용 \(volume.used.formattedBytes) / 전체 \(volume.total.formattedBytes)")
                         .font(.caption)
                         .foregroundStyle(.secondary)

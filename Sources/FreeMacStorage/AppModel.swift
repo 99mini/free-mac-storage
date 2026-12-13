@@ -53,7 +53,16 @@ final class AppModel {
     var lastReport: CleanupReport?
 
     var memory: MemoryStatus?
+    var memoryPressure: Double?
     var topApps: [AppMemoryUsage] = []
+    var cpu: CPULoad?
+    /// 최근 CPU 사용률 (0...1), 오래된 것부터
+    var cpuHistory: [Double] = []
+    static let cpuHistoryCapacity = 60
+    var battery: BatteryInfo?
+    var network: NetworkSnapshot?
+    @ObservationIgnored private var cpuSampler = CPUSampler()
+    @ObservationIgnored private var networkSampler = NetworkSampler()
 
     var homeUsage: [FolderUsage] = []
     var isScanningHome = false
@@ -167,7 +176,23 @@ final class AppModel {
         await scanRules()
     }
 
-    // MARK: 메모리
+    // MARK: 시스템 정보
+
+    /// 요약 탭이 보이는 동안 주기적으로 호출된다.
+    func refreshSystem() {
+        if let load = cpuSampler.sample() {
+            cpu = load
+            cpuHistory.append(load.usage)
+            if cpuHistory.count > Self.cpuHistoryCapacity {
+                cpuHistory.removeFirst(cpuHistory.count - Self.cpuHistoryCapacity)
+            }
+        }
+        memoryPressure = MemoryStatus.pressure()
+        battery = BatteryInfo.read()
+        network = networkSampler.sample()
+        volume = VolumeStatus.read(for: paths.home)
+        refreshMemory()
+    }
 
     func refreshMemory() {
         memory = MemoryStatus.read()
@@ -240,9 +265,23 @@ final class AppModel {
     }
 }
 
+extension Double {
+    /// 0.666 → "66.6%"
+    var percentText: String {
+        formatted(.percent.precision(.fractionLength(1)))
+    }
+}
+
 extension Int64 {
     var formattedBytes: String {
-        ByteCountFormatter.string(fromByteCount: self, countStyle: .file)
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false  // "Zero KB" 대신 "0 바이트"
+        return formatter.string(fromByteCount: self)
+    }
+
+    var formattedRate: String {
+        ByteCountFormatter.string(fromByteCount: self, countStyle: .decimal) + "/s"
     }
 
     /// "13.2 GB" → ("13.2", "GB")

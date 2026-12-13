@@ -35,7 +35,7 @@ struct HomeUsageView: View {
                     HStack {
                         Text(item.name).lineLimit(1)
                         Spacer()
-                        ProgressView(value: Double(item.size), total: Double(max(largest, 1)))
+                        MeterBar(fraction: Double(item.size) / Double(max(largest, 1)))
                             .frame(width: 140)
                         Text(item.size.formattedBytes)
                             .font(.body.monospacedDigit())

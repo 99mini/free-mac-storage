@@ -254,4 +254,38 @@ final class Sandbox {
         let footprint = try #require(MemoryStatus.footprint(of: getpid()))
         #expect(footprint > 0)
     }
+
+    @Test func pressureIsAFraction() throws {
+        let pressure = try #require(MemoryStatus.pressure())
+        #expect((0...1).contains(pressure))
+    }
+}
+
+@Suite struct SystemStatsTests {
+    @Test func cpuLoadSumsToOne() throws {
+        var sampler = CPUSampler()
+        let sampled = sampler.sample()
+        let load = try #require(sampled)
+        #expect(abs(load.user + load.system + load.idle - 1) < 0.001)
+        #expect((0...1).contains(load.usage))
+    }
+
+    @Test func networkRatesAppearOnSecondSample() throws {
+        var sampler = NetworkSampler()
+        // 네트워크가 없는 환경(CI 등)에서는 nil이 정상이다.
+        guard let first = sampler.sample(now: 100) else { return }
+        #expect(first.uploadPerSecond == nil)
+        let sampled = sampler.sample(now: 101)
+        let second = try #require(sampled)
+        #expect((second.downloadPerSecond ?? -1) >= 0)
+        #expect((second.uploadPerSecond ?? -1) >= 0)
+    }
+
+    @Test func batteryValuesAreInRangeWhenPresent() {
+        // 데스크톱 Mac에는 배터리가 없다.
+        guard let battery = BatteryInfo.read() else { return }
+        #expect((0...1).contains(battery.level))
+        if let health = battery.health { #expect((0...1).contains(health)) }
+        if let temperature = battery.temperatureCelsius { #expect((0...80).contains(temperature)) }
+    }
 }
